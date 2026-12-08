@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recruitment Admin · Recruitment Copilot</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+<!-- Candidate Profile Detail Modal -->
+<div id="candidateModal" class="modal-backdrop" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-header">
+      <h3 id="modalTitle">Candidate Profile</h3>
+      <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body" id="modalBody">
+      <p class="msg" id="modalLoading">Loading…</p>
+    </div>
+  </div>
+</div>
+
+<!-- Skill Gap Report Drawer -->
+<div id="skillGapModal" class="drawer-backdrop" hidden>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="skillGapModalTitle">
+    <div class="modal-header">
+      <div>
+        <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--primary)">AI Skill Gap Report</span>
+        <h3 id="skillGapModalTitle" style="margin-top:2px">Candidate Skill Gap Report</h3>
+      </div>
+      <button type="button" class="modal-close" id="skillGapModalCloseBtn" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body" id="skillGapModalBody">
+      <p class="msg">Loading report…</p>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Candidate Confirmation Modal -->
+<div id="deleteConfirmModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-header">
+      <h3 id="deleteModalTitle">Delete Candidate</h3>
+      <button type="button" class="modal-close" id="deleteModalCloseBtn" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body">
+      <p id="deleteConfirmText" style="margin:0 0 8px;color:var(--text-secondary);font-size:14px;line-height:1.55"></p>
+      <p id="deleteErrorMsg" class="msg msg-error" hidden></p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
+        <button type="button" class="btn-secondary" id="cancelDeleteBtn">Cancel</button>
+        <button type="button" class="btn-danger-solid" id="confirmDeleteBtn">Delete Candidate</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="app-layout" id="adminApp" hidden>
+
+  <!-- ══ LEFT SIDEBAR (240px white, collapsible) ══════════════ -->
+  <aside class="sidebar" id="sidebar" role="navigation" aria-label="Admin navigation">
+    <div class="sidebar-header">
+      <div class="sidebar-brand">
+        <div class="mark">RC</div>
+        <span class="sidebar-brand-text">Recruitment Copilot</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section-label">RECRUITMENT ADMIN</div>
+      <button type="button" class="nav-item active" data-page="dashboard">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span class="nav-label">Dashboard</span>
+      </button>
+      <button type="button" class="nav-item" data-page="candidates">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="nav-label">Candidates</span>
+      </button>
+      <button type="button" class="nav-item" data-page="resumes">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+        <span class="nav-label">Resume Screening</span>
+      </button>
+      <button type="button" class="nav-item" data-page="analytics">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 6 0"/><line x1="14.5" y1="10" x2="19" y2="10"/><line x1="14.5" y1="14" x2="18" y2="14"/></svg>
+        <span class="nav-label">Profile Management</span>
+      </button>
+      <button type="button" class="nav-item" data-page="matching">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style="width:16px;height:16px">
+          <circle cx="11" cy="13" r="9" stroke="#2563EB" stroke-width="2" fill="#EFF6FF"/>
+          <circle cx="11" cy="13" r="5.5" stroke="#F43F5E" stroke-width="2" fill="#FFFFFF"/>
+          <circle cx="11" cy="13" r="2.2" fill="#0F172A"/>
+          <line x1="21" y1="3" x2="12.5" y2="11.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+          <polyline points="16.5 3 21 3 21 7.5" stroke="#F43F5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="nav-label">AI Candidate Matching</span>
+      </button>
+      <button type="button" class="nav-item" data-page="settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="nav-label">Settings</span>
+      </button>
+
+      <button type="button" class="nav-item nav-logout" id="adminLogoutBtn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span class="nav-label">Logout</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-user-card">
+        <div class="sidebar-user-avatar" id="sidebarAvatar">A</div>
+        <div class="sidebar-user-meta">
+          <strong id="sidebarAdminName">Administrator</strong>
+          <span class="badge badge-admin" style="padding:1px 7px;font-size:10px;margin-top:3px">ADMIN</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ══ MAIN CONTENT ════════════════════════════════════════ -->
+  <div class="main-content">
+
+    <!-- Top Header Bar (64px) -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <button type="button" class="hamburger-btn" id="collapseSidebarBtn" title="Toggle sidebar" aria-label="Toggle sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <h1 class="topbar-title" id="topbarPageTitle">Dashboard</h1>
+      </div>
+
+      <div class="topbar-right">
+        <span class="badge badge-admin">ADMIN</span>
+        <button type="button" class="btn-secondary btn-sm" id="topbarSignOutBtn">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- ── DASHBOARD OVERVIEW ──────────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-dashboard">
+      <div class="page-head">
+        <div>
+          <h2>Recruitment Overview</h2>
+          <p>Real-time candidate pipeline, resume screening throughput, and AI matching status.</p>
+        </div>
+        <button type="button" class="btn btn-sm" id="goToMatchingBtn">Open AI Candidate Matching →</button>
+      </div>
+
+      <div class="grid-4" id="overviewStatsGrid">
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Total Candidates</span>
+            <div class="kpi-icon-badge kpi-indigo">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="statTotalCandidates">—</div>
+            <div class="metric-sub">Registered talent pool</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Parsed Resumes</span>
+            <div class="kpi-icon-badge kpi-emerald">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="statParsedResumes">—</div>
+            <div class="metric-sub" id="statTotalResumesSub">Structured &amp; indexed</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Avg Match Score</span>
+            <div class="kpi-icon-badge kpi-blue">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="statAvgMatchScore">—</div>
+            <div class="metric-sub">Across evaluated pool</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Active Job Descriptions</span>
+            <div class="kpi-icon-badge kpi-amber">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="statActiveJds">0</div>
+            <div class="metric-sub">Loaded in AI Matcher</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Recent Candidates</h3>
+            <span class="badge badge-muted">Latest 8</span>
+          </div>
+          <div class="table-wrap">
+            <table id="recentCandidatesTable">
+              <thead>
+                <tr>
+                  <th>Candidate</th>
+                  <th>Extracted Skills</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="recentCandidatesTbody">
+                <tr><td colspan="4"><div class="skeleton" style="height:26px;margin:8px 0"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Recent Resume Activity</h3>
+            <span class="badge badge-muted">Timeline</span>
+          </div>
+          <div class="activity-list" id="recentResumesTimeline">
+            <div class="skeleton" style="height:44px"></div>
+            <div class="skeleton" style="height:44px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── AI CANDIDATE MATCHING & SKILL GAP (ADMIN ONLY) ──── -->
+    <section class="page-section page-body" id="view-admin-matching" hidden>
+      <!-- Page Header Row -->
+      <div class="matching-header-row">
+        <div>
+          <h1>HR AI Candidate Matching &amp; Skill Gap Engine</h1>
+          <p>Parse job descriptions, rank all candidates with semantic &amp; skill scoring, and generate 100% skill gap reports.</p>
+        </div>
+        <span class="badge-restricted">HR / ADMIN RESTRICTED</span>
+      </div>
+
+      <!-- Card 1: 1. Job Description Input & Parser -->
+      <div class="card">
+        <div class="card-head" style="margin-bottom:18px">
+          <div>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Job Description Input &amp; Parser</h3>
+            <span style="font-size:13px;color:#64748B">Paste a job description or upload a PDF, DOCX, or TXT file</span>
+          </div>
+          <label for="jdFileInput" id="jdDropZone" class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+            Upload JD File
+          </label>
+          <input type="file" id="jdFileInput" accept=".pdf,.docx,.txt,.md">
+        </div>
+
+        <div class="file-chip" id="jdFileChip" hidden>
+          <div class="file-chip-meta">
+            <span class="badge badge-admin" id="jdFileExt">TXT</span>
+            <strong id="jdFileName">job_description.txt</strong>
+            <span id="jdFileSize" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="jdFileRemoveBtn">Remove</button>
+        </div>
+
+        <div class="field">
+          <label for="jdRoleInput">Target Job Role (optional override)</label>
+          <input type="text" id="jdRoleInput" placeholder="e.g. Data Scientist">
+        </div>
+
+        <div class="field">
+          <label for="jdTextInput">Job Description Text</label>
+          <textarea id="jdTextInput" placeholder="Paste job title, required skills (e.g., Python, ML, SQL, AWS, TensorFlow, Docker), experience years, and education…"></textarea>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn-secondary" id="parseJdBtn" style="border-radius:8px;padding:10px 16px">Parse Job Description</button>
+          <button type="button" class="btn" id="runMatchingBtn" style="border-radius:8px;padding:10px 18px">Parse &amp; Match All Candidates</button>
+          <button type="button" class="btn-ghost btn-sm" id="loadSampleJdBtn">Load Sample JD</button>
+          <span class="badge badge-admin" id="embeddingEngineBadge" style="margin-left:auto">Engine: Ready</span>
+        </div>
+        <p class="msg" id="matchingStatusMsg"></p>
+      </div>
+
+      <!-- Card 2: Parsed Output Summary Card -->
+      <div class="card" id="parsedJdContent" hidden>
+        <div class="card-head" style="margin-bottom:6px">
+          <h3 id="parsedJdRole" style="font-size:16px;font-weight:700;color:#0F172A;margin:0">—</h3>
+          <span class="badge-mint" id="parsedJdExp">EXPERIENCE: UNSPECIFIED (WEIGHTS REDISTRIBUTED)</span>
+        </div>
+        <p id="parsedJdEdu" style="font-size:13px;color:#64748B;margin:0">Education: Unspecified</p>
+
+        <div class="micro-heading">NORMALIZED REQUIRED SKILLS</div>
+        <div class="chip-group" id="parsedJdSkills" style="margin-top:0"></div>
+
+        <div id="parsedJdPreferredWrap" hidden>
+          <div class="micro-heading">PREFERRED SKILLS</div>
+          <div class="chip-group" id="parsedJdPreferred" style="margin-top:0"></div>
+        </div>
+        <span id="parsedJdRoleBadge" hidden></span>
+      </div>
+
+      <!-- Ranked Candidate Leaderboard -->
+      <div id="matchingResultsPanel" hidden>
+        <div class="grid-4" style="margin-bottom:14px">
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Candidates Ranked</span></div>
+            <div class="metric-value mono" id="matchTotalCandidates">0</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Skill Gap Coverage</span></div>
+            <div class="metric-value mono" style="color:var(--success-bright)" id="matchCoverage">100%</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Strong Fit (≥85%)</span></div>
+            <div class="metric-value mono" id="matchStrongCount">0</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Average Match Score</span></div>
+            <div class="metric-value mono" id="matchAvgScore">0%</div>
+          </div>
+        </div>
+
+        <div class="leaderboard-toolbar">
+          <div>
+            <strong style="font-size:16px;color:#0F172A">Ranked Candidates Leaderboard</strong>
+            <span style="font-size:13px;color:#64748B;margin-left:8px">Sorted descending by overall matching score</span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="exportAllReportsBtn">Export All Reports (JSON)</button>
+        </div>
+        <div class="leaderboard-list">
+          <div id="matchingLeaderboardBody"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── CANDIDATES DIRECTORY ────────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-candidates" hidden>
+      <div class="page-head">
+        <div>
+          <h2>Candidate Directory</h2>
+          <p>Search candidates, filter by normalized skills, and inspect parsed resume details.</p>
+        </div>
+        <span id="candidateCount" class="badge badge-muted mono"></span>
+      </div>
+      <div class="card">
+        <div class="search-bar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="candidateSearchInput" placeholder="Search by candidate name or email…" autocomplete="off">
+        </div>
+        <div class="filter-pills" id="candidateSkillFilters"></div>
+        <div class="table-wrap" style="margin-top:12px">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>Skills</th>
+                <th>Resume</th>
+                <th>Profile</th>
+                <th>Registered</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="candidatesTbody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── RESUME SCREENING ────────────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-resumes" hidden>
+      <div class="page-head">
+        <div>
+          <h2>Resume Screening</h2>
+          <p>All uploaded PDF and DOCX resumes and parsing statuses across candidates.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>File Name</th>
+                <th>Upload Date</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="resumesTbody">
+              <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── PROFILE MANAGEMENT & ANALYTICS ──────────────────── -->
+    <section class="page-section page-body" id="view-admin-analytics" hidden>
+      <div class="page-head">
+        <div>
+          <h2>Profile Management &amp; Analytics</h2>
+          <p>Candidate readiness metrics, AI score distribution, and top normalized skills.</p>
+        </div>
+      </div>
+      <div class="grid-4" id="analyticsGrid">
+        <div class="metric-card">
+          <div class="metric-label">Total Users</div>
+          <div class="metric-value mono" id="anTotalUsers">—</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Candidates</div>
+          <div class="metric-value mono" id="anCandidates">—</div>
+          <div class="metric-sub" id="anProfilesCreatedSub"></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Parsed Resumes</div>
+          <div class="metric-value mono" id="anParsedResumes">—</div>
+          <div class="metric-sub" id="anParsedResumesSub"></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Completed Profiles</div>
+          <div class="metric-value mono" id="anProfilesCompleted">—</div>
+          <div class="metric-sub" id="anProfilesCompletedSub"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Match Score Distribution</h3>
+            <span class="badge badge-muted" id="scoreDistBadge">Latest Match Run</span>
+          </div>
+          <div id="scoreDistChart"></div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Top Skills Across Candidate Pool</h3>
+            <span class="badge badge-admin">Normalized</span>
+          </div>
+          <div id="topSkillsChart"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── SETTINGS ────────────────────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-settings" hidden>
+      <div class="page-head">
+        <div>
+          <h2>Settings</h2>
+          <p>Your HR / Administrator account details.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Account Information</h3></div>
+        <div class="settings-info-grid">
+          <div class="settings-info-item"><span>Full Name</span><strong id="settingsName">—</strong></div>
+          <div class="settings-info-item"><span>Email Address</span><strong id="settingsEmail">—</strong></div>
+          <div class="settings-info-item"><span>Role</span><strong><span class="badge badge-admin">ADMIN</span></strong></div>
+          <div class="settings-info-item"><span>Member Since</span><strong id="settingsSince">—</strong></div>
+        </div>
+      </div>
+    </section>
+
+  </div><!-- /main-content -->
+</div><!-- /app-layout -->
+
+<script src="js/auth.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

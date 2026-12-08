@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.venv/
+.venv-1/
+venv/
+*.db
+*.sqlite
+*.sqlite3
+chroma_db/
+faiss_index/
+backend/uploads/
+backend/.pytest_cache/

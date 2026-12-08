@@ -1,0 +1,291 @@
+from datetime import datetime, timedelta, timezone
+import os
+import re
+import secrets
+import uuid
+import bcrypt
+from fastapi import Depends, Header, HTTPException
+import jwt
+import psycopg.errors
+from app.db import get_db_connection
+
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_FALLBACK_SECRET = secrets.token_hex(32)
+_REVOKED_JTIS: set[str] = set()
+
+
+def _jwt_secret() -> str:
+    secret = os.getenv("JWT_SECRET", "").strip()
+    return secret or _FALLBACK_SECRET
+
+
+def _jwt_expires_hours() -> int:
+    try:
+        return max(1, int(os.getenv("JWT_EXPIRES_HOURS", "24")))
+    except ValueError:
+        return 24
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    if not password or not password_hash:
+        return False
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except ValueError:
+        return False
+
+
+def create_access_token(user: dict) -> tuple[str, int]:
+    now = datetime.now(timezone.utc)
+    hours = _jwt_expires_hours()
+    expires_in = hours * 3600
+    payload = {
+        "sub": str(user["id"]),
+        "email": user["email"],
+        "role": user["role"],
+        "jti": str(uuid.uuid4()),
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=hours)).timestamp()),
+    }
+    token = jwt.encode(payload, _jwt_secret(), algorithm="HS256")
+    return token, expires_in
+
+
+def decode_access_token(token: str) -> dict:
+    try:
+        payload = jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(status_code=401, detail="Session expired. Please sign in again.") from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(status_code=401, detail="Invalid authentication token.") from exc
+
+    jti = payload.get("jti")
+    if jti and jti in _REVOKED_JTIS:
+        raise HTTPException(status_code=401, detail="Session has been signed out.")
+    if not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Invalid authentication token.")
+    return payload
+
+
+def revoke_token(token: str) -> None:
+    try:
+        payload = jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        return
+    jti = payload.get("jti")
+    if jti:
+        _REVOKED_JTIS.add(jti)
+
+
+def get_user_by_id(user_id: str) -> dict | None:
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id::text AS id,
+                       u.full_name,
+                       u.email,
+                       u.role,
+                       u.created_at,
+                       COALESCE(p.profile_completion, 0) AS profile_completion,
+                       p.phone,
+                       p.location,
+                       p.summary,
+                       p.linkedin_url,
+                       p.github_url,
+                       p.portfolio_url
+                FROM public.users u
+                LEFT JOIN public.profiles p ON p.id = u.id
+                WHERE u.id = %s::uuid
+                """,
+                (user_id,),
+            )
+            return cur.fetchone()
+
+
+def create_candidate_user(full_name: str, email: str, password: str) -> dict:
+    clean_name = full_name.strip()
+    clean_email = email.strip().lower()
+
+    if len(clean_name) < 2:
+        raise HTTPException(status_code=400, detail="Full name must be at least 2 characters.")
+    if not EMAIL_REGEX.match(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if len(password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+
+    pw_hash = hash_password(password)
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM public.users WHERE lower(email) = lower(%s)",
+                    (clean_email,),
+                )
+                if cur.fetchone():
+                    raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+                # Candidate registration always forces role = 'candidate'.
+                cur.execute(
+                    """
+                    INSERT INTO public.users (full_name, email, password_hash, role)
+                    VALUES (%s, %s, %s, 'candidate')
+                    RETURNING id::text AS id, full_name, email, role, created_at
+                    """,
+                    (clean_name, clean_email, pw_hash),
+                )
+                user = cur.fetchone()
+            conn.commit()
+    except HTTPException:
+        raise
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+
+    return get_user_by_id(user["id"]) or user
+
+
+def authenticate_user(email: str, password: str) -> dict:
+    clean_email = email.strip().lower()
+    if not clean_email or not password:
+        raise HTTPException(status_code=400, detail="Email and password are required.")
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id::text AS id, full_name, email, password_hash, role, created_at
+                FROM public.users
+                WHERE lower(email) = lower(%s)
+                LIMIT 1
+                """,
+                (clean_email,),
+            )
+            row = cur.fetchone()
+
+    if not row or not verify_password(password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    return get_user_by_id(row["id"]) or {
+        "id": row["id"],
+        "full_name": row["full_name"],
+        "email": row["email"],
+        "role": row["role"],
+        "created_at": row["created_at"],
+    }
+
+
+def change_user_password(user_id: str, current_password: str, new_password: str) -> None:
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+    if current_password == new_password:
+        raise HTTPException(status_code=400, detail="New password must differ from current password.")
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT password_hash FROM public.users WHERE id = %s::uuid",
+                (user_id,),
+            )
+            row = cur.fetchone()
+            if not row or not verify_password(current_password, row["password_hash"]):
+                raise HTTPException(status_code=401, detail="Current password is incorrect.")
+
+            new_hash = hash_password(new_password)
+            cur.execute(
+                "UPDATE public.users SET password_hash = %s WHERE id = %s::uuid",
+                (new_hash, user_id),
+            )
+        conn.commit()
+
+
+def get_current_user(authorization: str = Header(default="")) -> dict:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    token = authorization[len("Bearer "):].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    payload = decode_access_token(token)
+    user = get_user_by_id(payload["sub"])
+    if not user:
+        raise HTTPException(status_code=401, detail="User account no longer exists.")
+    return user
+
+
+def require_candidate(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") != "candidate":
+        raise HTTPException(status_code=403, detail="Candidate privileges required.")
+    return current_user
+
+
+def require_admin(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin privileges required.")
+    return current_user
+
+
+def provision_admin() -> dict:
+    """Create the admin user in public.users and public.profiles only if missing."""
+    admin_email = os.getenv("ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.getenv("ADMIN_PASSWORD", "")
+    admin_full_name = os.getenv("ADMIN_FULL_NAME", "System Admin").strip() or "System Admin"
+
+    if not admin_email or not admin_password:
+        raise RuntimeError("ADMIN_EMAIL and ADMIN_PASSWORD must be configured in .env.")
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id::text AS id, full_name, email, role, created_at
+                FROM public.users
+                WHERE lower(email) = lower(%s)
+                LIMIT 1
+                """,
+                (admin_email,),
+            )
+            existing = cur.fetchone()
+
+            if existing:
+                if existing["role"] != "admin":
+                    cur.execute(
+                        "UPDATE public.users SET role = 'admin' WHERE id = %s::uuid",
+                        (existing["id"],),
+                    )
+                cur.execute(
+                    """
+                    INSERT INTO public.profiles (id, full_name, email, role)
+                    VALUES (%s::uuid, %s, %s, 'admin')
+                    ON CONFLICT (id) DO UPDATE
+                    SET role = 'admin',
+                        email = EXCLUDED.email,
+                        updated_at = now()
+                    """,
+                    (existing["id"], existing["full_name"] or admin_full_name, admin_email),
+                )
+                conn.commit()
+                return {"created": False, "user": get_user_by_id(existing["id"])}
+
+            pw_hash = hash_password(admin_password)
+            cur.execute(
+                """
+                INSERT INTO public.users (full_name, email, password_hash, role)
+                VALUES (%s, %s, %s, 'admin')
+                RETURNING id::text AS id, full_name, email, role, created_at
+                """,
+                (admin_full_name, admin_email, pw_hash),
+            )
+            created_user = cur.fetchone()
+        conn.commit()
+
+    return {"created": True, "user": get_user_by_id(created_user["id"])}
+
+
+if __name__ == "__main__":
+    import json
+    print(json.dumps(provision_admin(), default=str, indent=2))

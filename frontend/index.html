@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Candidate Portal · Recruitment Copilot</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-layout" id="candidateApp" hidden>
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
+          <div class="mark">RC</div>
+          <span class="sidebar-brand-text">Recruitment Copilot</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">RECRUITMENT CANDIDATE</div>
+        <button type="button" class="nav-item active" data-page="dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="nav-label">Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-page="resume">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span class="nav-label">Resume Upload</span>
+        </button>
+        <button type="button" class="nav-item" data-page="profile">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 6 0"/><line x1="14.5" y1="10" x2="19" y2="10"/><line x1="14.5" y1="14" x2="18" y2="14"/></svg>
+          <span class="nav-label">My Profile</span>
+        </button>
+        <button type="button" class="nav-item" data-page="resumes">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+          <span class="nav-label">My Resumes</span>
+        </button>
+        <button type="button" class="nav-item" data-page="settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="nav-label">Settings</span>
+        </button>
+
+        <button type="button" class="nav-item nav-logout" id="sidebarLogoutBtn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span class="nav-label">Logout</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-card">
+          <div class="sidebar-user-avatar" id="userAvatar">C</div>
+          <div class="sidebar-user-meta">
+            <strong id="topbarUserName">Candidate</strong>
+            <span id="topbarUserEmail" style="display:block;font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+            <span class="badge badge-candidate" style="padding:1px 7px;font-size:10px;margin-top:3px">CANDIDATE</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="hamburger-btn" id="collapseSidebarBtn" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <h1 class="topbar-title" id="topbarPageTitle">Dashboard</h1>
+        </div>
+
+        <div class="topbar-right">
+          <span class="badge badge-candidate">CANDIDATE</span>
+          <button type="button" class="btn-secondary btn-sm" id="topbarLogoutBtn">Sign Out</button>
+        </div>
+      </header>
+
+      <main class="page-body">
+        <!-- Dashboard Overview -->
+        <section class="page-section" id="view-dashboard">
+          <!-- Hero Welcome Header & Profile Readiness Meter -->
+          <div class="hero-banner">
+            <div>
+              <h2 id="welcomeHeading">Welcome back</h2>
+              <p>Track your profile readiness, review parsed resume highlights, and close skill gaps for your target role.</p>
+              <div class="hero-meta">
+                <span class="hero-role-pill" id="heroTargetRoleBadge">Target Role: Analyzing…</span>
+              </div>
+            </div>
+            <div class="form-actions" style="margin-top:0">
+              <button type="button" class="btn-secondary" data-nav="profile">Edit Profile</button>
+              <button type="button" data-nav="resume">Upload Resume</button>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="metric-card">
+              <div>
+                <div class="metric-top">
+                  <span class="metric-label">Profile Readiness</span>
+                  <span class="badge badge-admin mono" id="dashCompletionBadge">0%</span>
+                </div>
+                <div class="metric-value mono" id="dashCompletionValue">0%</div>
+                <div class="progress-track"><div class="progress-fill" id="dashCompletionBar" style="width:0%"></div></div>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" data-nav="profile">Update Profile</button>
+            </div>
+
+            <div class="metric-card">
+              <div>
+                <div class="metric-top">
+                  <span class="metric-label">Resume Status</span>
+                  <span class="badge badge-muted" id="dashResumeBadge">Not Uploaded</span>
+                </div>
+                <div class="metric-value" id="dashResumeStatus" style="font-size:17px;margin-top:4px">No resume uploaded</div>
+                <div class="metric-sub" id="dashResumeMeta">Upload a PDF or DOCX resume to build your profile.</div>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" data-nav="resume">Upload Resume</button>
+            </div>
+
+            <div class="metric-card">
+              <div>
+                <div class="metric-top">
+                  <span class="metric-label">Saved Profile Entries</span>
+                  <div class="kpi-icon-badge kpi-indigo">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                  </div>
+                </div>
+                <div class="metric-value mono" id="dashSavedCount">0</div>
+                <div class="metric-sub" id="dashSavedBreakdown">Add skills, education, or experience.</div>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" data-nav="profile">View Profile</button>
+            </div>
+          </div>
+
+          <!-- Recommended Jobs & Personal Skill Gap Insights -->
+          <div class="card" id="candidateInsightsCard">
+            <div class="card-head">
+              <div>
+                <h3>Recommended Jobs &amp; Personal Skill Gap Insights</h3>
+                <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted)">Personalized readiness scores and AI learning roadmap based on your profile and parsed resume.</p>
+              </div>
+              <span class="badge badge-admin">AI Insights</span>
+            </div>
+            <div id="candidateRecommendationsWrap">
+              <div class="skeleton" style="height:110px"></div>
+            </div>
+          </div>
+
+          <!-- Clean Extracted Resume Highlights (only populated sections rendered) -->
+          <div id="dashExtractedSections"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Recent Activity</h3>
+            </div>
+            <div id="dashActivityContainer"></div>
+          </div>
+        </section>
+
+        <!-- Two-Column Resume Upload & Processing Page -->
+        <section class="page-section" id="view-resume" hidden>
+          <div class="page-head">
+            <div>
+              <h2>Resume Upload &amp; Profile Extraction</h2>
+              <p>Upload your resume, review extracted fields, edit any details, and save them to your profile.</p>
+            </div>
+          </div>
+
+          <div class="resume-grid">
+            <!-- LEFT COLUMN: Resume Upload & Processing -->
+            <div class="sticky-panel">
+              <div class="card">
+                <div class="card-head">
+                  <h3>Upload &amp; Process Resume</h3>
+                  <span class="badge badge-muted" id="processBadge">Ready</span>
+                </div>
+                <p style="font-size:13px">Supported formats: PDF or DOCX · Maximum 10 MB</p>
+
+                <label class="drop-zone" id="resumeDropZone" for="resumeFile">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <strong>Drag &amp; drop PDF or DOCX here</strong>
+                  <span>or click to browse files from your device</span>
+                </label>
+                <input id="resumeFile" type="file" accept=".pdf,.docx">
+
+                <div class="file-chip" id="selectedFileChip" hidden>
+                  <div class="file-chip-meta">
+                    <span class="badge badge-admin" id="selectedFileType">PDF</span>
+                    <strong id="selectedFileName">resume.pdf</strong>
+                    <span id="selectedFileSize" style="color:#64748b"></span>
+                  </div>
+                  <button type="button" class="btn-secondary btn-sm" id="replaceFileBtn">Replace</button>
+                </div>
+
+                <div class="form-actions" style="margin-top:0">
+                  <button type="button" id="parseBtn" style="width:100%">Upload &amp; Parse Resume</button>
+                </div>
+
+                <div class="progress-track" id="parseProgressWrap" hidden>
+                  <div class="progress-fill" id="parseProgressBar" style="width:0%"></div>
+                </div>
+
+                <div class="status-stepper" id="statusStepper">
+                  <div class="step-pill" id="stepUploaded">Uploaded</div>
+                  <div class="step-pill" id="stepProcessing">Processing</div>
+                  <div class="step-pill" id="stepResult">Parsed Successfully</div>
+                </div>
+
+                <p id="resumeStatus" class="msg" role="status"></p>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN: Candidate Information & Profile Extraction -->
+            <div>
+              <div class="card" id="resumeEmptyState">
+                <div class="empty-state">
+                  <div class="empty-icon">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  </div>
+                  <h3>Extracted profile details will appear here</h3>
+                  <p>Upload a PDF or DOCX resume on the left to extract your basic information, skills, education, work experience, projects, and certifications.</p>
+                </div>
+              </div>
+
+              <div id="parsedReviewContainer" hidden>
+                <!-- Parsing Summary Card -->
+                <div class="card">
+                  <div class="card-head">
+                    <div>
+                      <h3>Parsing Summary</h3>
+                      <p style="margin:2px 0 0;font-size:13px" id="extractionStatusLine">Extraction Status: Completed</p>
+                    </div>
+                    <button type="button" id="applyParsedBtn">Save Profile</button>
+                  </div>
+                  <p id="applyParsedStatus" class="msg" role="status"></p>
+
+                  <div style="margin-top:12px">
+                    <strong style="font-size:13px;color:#334155">Fields Extracted</strong>
+                    <div class="summary-chip-group" id="fieldsExtractedWrap"></div>
+                  </div>
+                  <div style="margin-top:12px">
+                    <strong style="font-size:13px;color:#334155">Fields Missing</strong>
+                    <div class="summary-chip-group" id="fieldsMissingWrap"></div>
+                  </div>
+                </div>
+
+                <!-- Basic Information -->
+                <div class="card">
+                  <div class="card-head"><h3>Basic Information</h3></div>
+                  <div class="form-grid">
+                    <div class="field"><label for="revFullName">Full Name</label><input id="revFullName" type="text"></div>
+                    <div class="field"><label for="revEmail">Email</label><input id="revEmail" type="email"></div>
+                    <div class="field"><label for="revPhone">Phone</label><input id="revPhone" type="text"></div>
+                    <div class="field"><label for="revLocation">Location</label><input id="revLocation" type="text"></div>
+                    <div class="field"><label for="revLinkedin">LinkedIn URL</label><input id="revLinkedin" type="url"></div>
+                    <div class="field"><label for="revGithub">GitHub URL</label><input id="revGithub" type="url"></div>
+                    <div class="field span-2"><label for="revPortfolio">Portfolio URL</label><input id="revPortfolio" type="url"></div>
+                  </div>
+                </div>
+
+                <!-- Professional Summary -->
+                <div class="card">
+                  <div class="card-head"><h3>Professional Summary</h3></div>
+                  <div class="field" style="margin-bottom:0">
+                    <label for="revSummary">Summary</label>
+                    <textarea id="revSummary" placeholder="Extracted professional summary..."></textarea>
+                  </div>
+                </div>
+
+                <!-- Skills -->
+                <div class="card">
+                  <div class="card-head"><h3>Skills</h3></div>
+                  <div class="skills-wrap" id="revSkillsWrap"></div>
+                  <div class="inline-add">
+                    <input id="revSkillInput" type="text" placeholder="Add a skill">
+                    <button type="button" class="btn-secondary" id="revAddSkillBtn">Add</button>
+                  </div>
+                </div>
+
+                <!-- Education -->
+                <div class="card">
+                  <div class="card-head">
+                    <h3>Education</h3>
+                    <button type="button" class="btn-secondary btn-sm" id="revAddEduBtn">+ Add Education</button>
+                  </div>
+                  <div class="entries-list" id="revEduList"></div>
+                </div>
+
+                <!-- Work Experience -->
+                <div class="card">
+                  <div class="card-head">
+                    <h3>Work Experience</h3>
+                    <button type="button" class="btn-secondary btn-sm" id="revAddExpBtn">+ Add Experience</button>
+                  </div>
+                  <div class="entries-list" id="revExpList"></div>
+                </div>
+
+                <!-- Projects -->
+                <div class="card">
+                  <div class="card-head">
+                    <h3>Projects</h3>
+                    <button type="button" class="btn-secondary btn-sm" id="revAddProjBtn">+ Add Project</button>
+                  </div>
+                  <div class="entries-list" id="revProjList"></div>
+                </div>
+
+                <!-- Certifications -->
+                <div class="card">
+                  <div class="card-head">
+                    <h3>Certifications</h3>
+                    <button type="button" class="btn-secondary btn-sm" id="revAddCertBtn">+ Add Certification</button>
+                  </div>
+                  <div class="entries-list" id="revCertList"></div>
+                </div>
+
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                  <span style="font-size:14px;color:#475569">Ready to persist your reviewed details?</span>
+                  <button type="button" id="applyParsedBottomBtn">Save Profile</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- My Profile -->
+        <section class="page-section" id="view-profile" hidden>
+          <div class="page-head">
+            <div>
+              <h2>My Profile</h2>
+              <p>Manage your personal details, skills, education, work experience, projects, and certifications.</p>
+            </div>
+            <span class="badge badge-admin" id="profCompletionBadge">0% Complete</span>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Personal &amp; Contact Details</h3></div>
+            <form id="personalProfileForm">
+              <div class="form-grid">
+                <div class="field"><label for="profFullName">Full Name</label><input id="profFullName" type="text" required></div>
+                <div class="field"><label for="profEmail">Email</label><input id="profEmail" type="email" readonly></div>
+                <div class="field"><label for="profPhone">Phone</label><input id="profPhone" type="text" placeholder="+1 555 0100"></div>
+                <div class="field"><label for="profLocation">Location</label><input id="profLocation" type="text" placeholder="City, Country"></div>
+                <div class="field"><label for="profLinkedin">LinkedIn</label><input id="profLinkedin" type="url" placeholder="https://linkedin.com/in/..."></div>
+                <div class="field"><label for="profGithub">GitHub</label><input id="profGithub" type="url" placeholder="https://github.com/..."></div>
+                <div class="field span-2"><label for="profPortfolio">Portfolio</label><input id="profPortfolio" type="url" placeholder="https://yourportfolio.com"></div>
+                <div class="field span-2"><label for="profSummary">Professional Summary</label><textarea id="profSummary" placeholder="Write a brief overview of your background and goals..."></textarea></div>
+              </div>
+              <button type="submit" id="savePersonalBtn">Save Personal Details</button>
+              <p id="personalStatus" class="msg" role="status"></p>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Skills</h3></div>
+            <div class="skills-wrap" id="profSkillsWrap"></div>
+            <form id="addSkillForm" class="inline-add">
+              <input id="profSkillInput" type="text" placeholder="e.g. Python, SQL, React" required>
+              <button type="submit" class="btn-secondary">Add Skill</button>
+            </form>
+            <p id="skillsStatus" class="msg" role="status"></p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Education</h3>
+              <button type="button" class="btn-secondary btn-sm" id="showAddEduBtn">+ Add Education</button>
+            </div>
+            <form id="eduForm" class="entry-form" hidden>
+              <input type="hidden" id="eduEditId">
+              <div class="form-grid">
+                <div class="field"><label for="eduDegree">Degree</label><input id="eduDegree" type="text" placeholder="B.S. Computer Science" required></div>
+                <div class="field"><label for="eduInstitution">Institution</label><input id="eduInstitution" type="text" placeholder="University Name" required></div>
+                <div class="field"><label for="eduField">Field of Study</label><input id="eduField" type="text" placeholder="Software Engineering"></div>
+                <div class="field"><label for="eduYear">Graduation Year</label><input id="eduYear" type="number" min="1950" max="2050" placeholder="2025"></div>
+                <div class="field"><label for="eduGrade">Grade / GPA</label><input id="eduGrade" type="text" placeholder="3.8 / 4.0"></div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-sm">Save Education</button>
+                <button type="button" class="btn-secondary btn-sm" id="cancelEduBtn">Cancel</button>
+              </div>
+            </form>
+            <div class="entries-list" id="profEduList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Work Experience</h3>
+              <button type="button" class="btn-secondary btn-sm" id="showAddExpBtn">+ Add Experience</button>
+            </div>
+            <form id="expForm" class="entry-form" hidden>
+              <input type="hidden" id="expEditId">
+              <div class="form-grid">
+                <div class="field"><label for="expTitle">Job Title</label><input id="expTitle" type="text" placeholder="Software Engineer" required></div>
+                <div class="field"><label for="expCompany">Company</label><input id="expCompany" type="text" placeholder="Company Name" required></div>
+                <div class="field"><label for="expStart">Start Date</label><input id="expStart" type="text" placeholder="Jan 2023"></div>
+                <div class="field"><label for="expEnd">End Date</label><input id="expEnd" type="text" placeholder="Present"></div>
+                <div class="field span-2"><label for="expDesc">Description</label><textarea id="expDesc" placeholder="Key responsibilities and achievements..."></textarea></div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-sm">Save Experience</button>
+                <button type="button" class="btn-secondary btn-sm" id="cancelExpBtn">Cancel</button>
+              </div>
+            </form>
+            <div class="entries-list" id="profExpList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Projects</h3>
+              <button type="button" class="btn-secondary btn-sm" id="showAddProjBtn">+ Add Project</button>
+            </div>
+            <form id="projForm" class="entry-form" hidden>
+              <input type="hidden" id="projEditId">
+              <div class="form-grid">
+                <div class="field"><label for="projName">Project Name</label><input id="projName" type="text" placeholder="Project Title" required></div>
+                <div class="field"><label for="projTech">Technologies</label><input id="projTech" type="text" placeholder="Python, FastAPI, PostgreSQL"></div>
+                <div class="field span-2"><label for="projUrl">Project Link</label><input id="projUrl" type="url" placeholder="https://github.com/..."></div>
+                <div class="field span-2"><label for="projDesc">Description</label><textarea id="projDesc" placeholder="What you built and its impact..."></textarea></div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-sm">Save Project</button>
+                <button type="button" class="btn-secondary btn-sm" id="cancelProjBtn">Cancel</button>
+              </div>
+            </form>
+            <div class="entries-list" id="profProjList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Certifications</h3>
+              <button type="button" class="btn-secondary btn-sm" id="showAddCertBtn">+ Add Certification</button>
+            </div>
+            <form id="certForm" class="entry-form" hidden>
+              <input type="hidden" id="certEditId">
+              <div class="form-grid">
+                <div class="field"><label for="certName">Certification Name</label><input id="certName" type="text" placeholder="AWS Certified Developer" required></div>
+                <div class="field"><label for="certOrg">Issuing Organization</label><input id="certOrg" type="text" placeholder="Amazon Web Services"></div>
+                <div class="field"><label for="certDate">Date</label><input id="certDate" type="text" placeholder="May 2025"></div>
+                <div class="field"><label for="certUrl">Credential URL</label><input id="certUrl" type="url" placeholder="https://..."></div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-sm">Save Certification</button>
+                <button type="button" class="btn-secondary btn-sm" id="cancelCertBtn">Cancel</button>
+              </div>
+            </form>
+            <div class="entries-list" id="profCertList"></div>
+          </div>
+        </section>
+
+        <!-- My Resumes -->
+        <section class="page-section" id="view-resumes" hidden>
+          <div class="page-head">
+            <div>
+              <h2>My Resumes</h2>
+              <p>View your uploaded resume history and load extracted details for editing.</p>
+            </div>
+            <button type="button" data-nav="resume">Upload New Resume</button>
+          </div>
+          <div class="card">
+            <div id="myResumesContainer"></div>
+          </div>
+        </section>
+
+        <!-- Settings -->
+        <section class="page-section" id="view-settings" hidden>
+          <div class="page-head">
+            <div>
+              <h2>Settings</h2>
+              <p>Manage your account details and password.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Account Information</h3></div>
+            <div class="info-grid">
+              <div class="info-item"><span>Full Name</span><strong id="setFullName">—</strong></div>
+              <div class="info-item"><span>Email</span><strong id="setEmail">—</strong></div>
+              <div class="info-item"><span>Account Role</span><strong id="setRole">candidate</strong></div>
+              <div class="info-item"><span>Member Since</span><strong id="setCreatedAt">—</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Change Password</h3></div>
+            <form id="changePasswordForm" style="max-width:440px">
+              <div class="field"><label for="currPassword">Current Password</label><input id="currPassword" type="password" autocomplete="current-password" required></div>
+              <div class="field"><label for="newPassword">New Password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="6" required></div>
+              <div class="field"><label for="confirmPassword">Confirm New Password</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div>
+              <button type="submit" id="changePasswordBtn">Update Password</button>
+              <p id="passwordStatus" class="msg" role="status"></p>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Session</h3></div>
+            <p>Sign out of your Recruitment Copilot session on this device.</p>
+            <button type="button" class="btn-danger-outline" id="settingsLogoutBtn">Sign Out</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="js/auth.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
