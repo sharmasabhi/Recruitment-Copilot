@@ -20,15 +20,29 @@ load_dotenv(BACKEND_DIR / ".env")
 
 from app.auth import get_current_user, provision_admin
 from app.db import get_db_connection
-from app.parser.extract import read_resume, parse_text
+from app.parser.extract import extract_text_from_docx, parse_text, read_resume
 from app.routes.admin import router as admin_router
+from app.routes.ats import router as ats_router
 from app.routes.auth import router as auth_router
 from app.routes.candidate import router as candidate_router
+from app.routes.interview import router as interview_router
 from app.routes.matching import router as matching_router
+from interview.db_store import ensure_milestone3_tables
 from matching.embeddings import warmup_embedding_engine
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB") or "10")
 ALLOWED = {".pdf", ".docx"}
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+PDF_MIME = "application/pdf"
+ALLOWED_UPLOAD_MIMES = {
+    PDF_MIME,
+    DOCX_MIME,
+    "application/octet-stream",
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/msword",
+    "",
+}
 logger = logging.getLogger(__name__)
 
 
@@ -39,6 +53,10 @@ async def lifespan(_app: FastAPI):
         logger.info("Embedding engine warmed up: %s", backend)
     except Exception as exc:
         logger.warning("Embedding warmup skipped: %s", exc)
+    try:
+        ensure_milestone3_tables()
+    except Exception as exc:
+        logger.warning("Milestone 3 schema check skipped: %s", exc)
     if os.getenv("ADMIN_EMAIL") and os.getenv("ADMIN_PASSWORD"):
         try:
             provision_admin()
@@ -67,6 +85,8 @@ app.include_router(auth_router)
 app.include_router(candidate_router)
 app.include_router(admin_router)
 app.include_router(matching_router)
+app.include_router(interview_router)
+app.include_router(ats_router)
 
 
 @app.get("/health")
@@ -100,26 +120,45 @@ def _build_extraction_summary(parsed: dict) -> dict:
     }
 
 
+def _resolve_upload_suffix(filename: str | None, content_type: str | None) -> str:
+    suffix = Path((filename or "").strip()).suffix.lower()
+    mime = (content_type or "").split(";")[0].strip().lower()
+    if suffix in ALLOWED:
+        if mime and mime not in ALLOWED_UPLOAD_MIMES:
+            raise HTTPException(400, "Unsupported resume MIME type. Upload a PDF or DOCX file.")
+        return suffix
+    if not suffix and mime == DOCX_MIME:
+        return ".docx"
+    if not suffix and mime == PDF_MIME:
+        return ".pdf"
+    raise HTTPException(400, "Upload a PDF or DOCX file.")
+
+
 @app.post("/api/resumes/parse")
+@app.post("/api/resumes/upload")
 async def parse_resume(file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in ALLOWED:
-        raise HTTPException(400, "Upload a PDF or DOCX file.")
+    suffix = _resolve_upload_suffix(file.filename, file.content_type)
     content = await file.read()
     if not content:
         raise HTTPException(400, "The uploaded file is empty.")
     if len(content) > MAX_MB * 1024 * 1024:
         raise HTTPException(413, f"File exceeds the {MAX_MB} MB limit.")
-    safe_name = (file.filename or f"resume{suffix}")[:255]
+    safe_name = ((file.filename or "").strip() or f"resume{suffix}")[:255]
     file_type = suffix.lstrip(".")
-    # Avoid trusting the uploaded filename when creating a temporary file.
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(content)
-        temp_path = tmp.name
+    temp_path: str | None = None
     try:
-        text = read_resume(temp_path)
-        if not text.strip():
-            raise ValueError("No text was detected. This may be a scanned PDF.")
+        if suffix == ".docx":
+            text = extract_text_from_docx(content)
+            if not text.strip():
+                raise ValueError("No readable text was detected inside this DOCX resume.")
+        else:
+            # Avoid trusting the uploaded filename when creating a temporary file.
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                tmp.write(content)
+                temp_path = tmp.name
+            text = read_resume(temp_path)
+            if not text.strip():
+                raise ValueError("No text was detected. This may be a scanned PDF.")
         parsed = parse_text(text)
         extracted_preview = text[:50000]
         extraction_summary = _build_extraction_summary(parsed)
@@ -175,10 +214,11 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
             pass
         raise HTTPException(422, err_msg) from exc
     finally:
-        try:
-            os.unlink(temp_path)
-        except OSError:
-            pass
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
 
 
 FRONTEND_DIR = ROOT_DIR / "frontend"

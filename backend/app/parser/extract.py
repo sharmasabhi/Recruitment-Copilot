@@ -1,5 +1,8 @@
+import io
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 import fitz
 from docx import Document
 
@@ -36,14 +39,148 @@ SECTION_PATTERNS = {
 }
 
 
+def _append_unique_lines(lines: list[str], seen: set[str], raw_text: str | None) -> None:
+    if not raw_text:
+        return
+    for raw_line in str(raw_text).replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        clean = re.sub(r"[ \t]+", " ", raw_line).strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            lines.append(clean)
+
+
+def _extract_xml_lines(root_element) -> list[str]:
+    """Extract paragraph-grouped lines from an OOXML element (including w:txbxContent text boxes & shapes)."""
+    if root_element is None:
+        return []
+    extracted: list[str] = []
+
+    def _collect_paragraph_text(p_elem) -> str:
+        chunks: list[str] = []
+
+        def _walk_inline(node) -> None:
+            for ch in node:
+                tag = getattr(ch, "tag", "")
+                if not isinstance(tag, str):
+                    continue
+                local = tag.rsplit("}", 1)[-1]
+                if local in {"Fallback", "txbxContent", "drawing", "pict", "tbl", "p"}:
+                    continue
+                if local == "t" and ch.text:
+                    chunks.append(ch.text)
+                elif local == "tab":
+                    chunks.append(" ")
+                elif local in {"br", "cr"}:
+                    chunks.append("\n")
+                else:
+                    _walk_inline(ch)
+
+        _walk_inline(p_elem)
+        return "".join(chunks).strip()
+
+    def _walk(elem) -> None:
+        tag = getattr(elem, "tag", "")
+        if not isinstance(tag, str):
+            return
+        local = tag.rsplit("}", 1)[-1]
+        if local == "Fallback":
+            return
+        if local == "p":
+            txt = _collect_paragraph_text(elem)
+            if txt:
+                extracted.append(txt)
+            # Recurse into embedded containers (text boxes, shapes, drawings, nested tables) inside this paragraph
+            for child in elem:
+                ctag = getattr(child, "tag", "")
+                clocal = ctag.rsplit("}", 1)[-1] if isinstance(ctag, str) else ""
+                if clocal not in {"rPr", "pPr", "t", "br", "cr", "tab"}:
+                    _walk(child)
+            return
+        for child in elem:
+            _walk(child)
+
+    _walk(root_element)
+    return extracted
+
+
+def _extract_table_lines(table, out: list[str], seen: set[str]) -> None:
+    for row in getattr(table, "rows", []):
+        for cell in getattr(row, "cells", []):
+            for p in getattr(cell, "paragraphs", []):
+                _append_unique_lines(out, seen, p.text)
+            for nested in getattr(cell, "tables", []):
+                _extract_table_lines(nested, out, seen)
+
+
+def _extract_section_part_lines(part, out: list[str], seen: set[str]) -> None:
+    if part is None:
+        return
+    for p in getattr(part, "paragraphs", []):
+        _append_unique_lines(out, seen, p.text)
+    for tbl in getattr(part, "tables", []):
+        _extract_table_lines(tbl, out, seen)
+    for line in _extract_xml_lines(getattr(part, "_element", None)):
+        _append_unique_lines(out, seen, line)
+
+
+def extract_text_from_docx(file_bytes: bytes) -> str:
+    """Extract full readable text from DOCX paragraphs, tables, headers/footers, and XML text boxes."""
+    if not file_bytes:
+        raise ValueError("The uploaded DOCX file is empty.")
+
+    lines: list[str] = []
+    seen: set[str] = set()
+
+    try:
+        doc = Document(io.BytesIO(file_bytes))
+    except Exception as exc:
+        if isinstance(exc, zipfile.BadZipFile):
+            raise ValueError("Invalid DOCX file. Please upload a valid .docx document.") from exc
+        raise ValueError(f"Could not open DOCX document: {type(exc).__name__}") from exc
+
+    # 1. Headers across sections (often hold candidate name, email, phone, links)
+    for section in doc.sections:
+        for hdr in (section.header, section.first_page_header, section.even_page_header):
+            _extract_section_part_lines(hdr, lines, seen)
+
+    # 2. All XML <w:p>/<w:t> nodes inside doc.element.body in true document order (paragraphs, tables, text boxes, shapes)
+    for line in _extract_xml_lines(doc.element.body):
+        _append_unique_lines(lines, seen, line)
+
+    # 3. Body paragraphs & tables (safety pass for any custom python-docx nodes)
+    for paragraph in doc.paragraphs:
+        _append_unique_lines(lines, seen, paragraph.text)
+    for table in doc.tables:
+        _extract_table_lines(table, lines, seen)
+
+    # 5. Footers across sections
+    for section in doc.sections:
+        for ftr in (section.footer, section.first_page_footer, section.even_page_footer):
+            _extract_section_part_lines(ftr, lines, seen)
+
+    # 6. Defensive OOXML zip scan across word/*.xml in case diagrams/embedded parts hold text
+    if not lines:
+        try:
+            with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+                for name in sorted(zf.namelist()):
+                    if name.startswith("word/") and name.endswith(".xml"):
+                        xml_root = ET.fromstring(zf.read(name))
+                        for line in _extract_xml_lines(xml_root):
+                            _append_unique_lines(lines, seen, line)
+        except Exception:
+            pass
+
+    return "\n".join(lines)
+
+
 def read_resume(path: str) -> str:
     p = Path(path)
-    if p.suffix.lower() == ".pdf":
+    suffix = p.suffix.lower()
+    if suffix == ".pdf":
         with fitz.open(p) as doc:
             return "\n".join(page.get_text() for page in doc)
-    if p.suffix.lower() == ".docx":
-        doc = Document(p)
-        return "\n".join(paragraph.text for paragraph in doc.paragraphs)
+    if suffix == ".docx":
+        return extract_text_from_docx(p.read_bytes())
     raise ValueError("Only PDF and DOCX files are supported.")
 
 
@@ -275,12 +412,24 @@ def parse_text(text: str) -> dict:
     email_match = EMAIL_RE.search(text)
     phone_match = PHONE_RE.search(text)
     skills = sorted({s for s in SKILL_WORDS if re.search(r"(?<!\w)" + re.escape(s) + r"(?!\w)", text, re.I)})
+    section_heading_re = re.compile(
+        r"^(summary|professional summary|professional profile|objective|skills|technical skills|core competencies|education|experience|work experience|professional experience|projects|certifications|languages|contact|about)$",
+        re.I,
+    )
     name = None
     for line in lines[:8]:
-        if len(line) <= 70 and not EMAIL_RE.search(line) and not re.search(r"resume|curriculum vitae|profile|phone|email", line, re.I):
-            if len(line.split()) <= 6 and not any(ch.isdigit() for ch in line):
-                name = line
-                break
+        candidate_part = re.split(r"\s*[|•]\s*", line, maxsplit=1)[0].strip()
+        if (
+            candidate_part
+            and len(candidate_part) <= 70
+            and not EMAIL_RE.search(candidate_part)
+            and not section_heading_re.match(candidate_part)
+            and not re.search(r"resume|curriculum vitae|profile|phone|email", candidate_part, re.I)
+            and 1 <= len(candidate_part.split()) <= 5
+            and not any(ch.isdigit() for ch in candidate_part)
+        ):
+            name = candidate_part
+            break
 
     loc_match = re.search(r"(?im)^\s*Location\s*:\s*(.+)$", text)
     location = loc_match.group(1).strip()[:120] if loc_match else None

@@ -4,6 +4,7 @@ const PAGE_TITLES = {
   resume: 'Resume Upload',
   profile: 'My Profile',
   resumes: 'My Resumes',
+  'interview-sim': 'AI Interview Simulator',
   settings: 'Settings',
 };
 
@@ -19,6 +20,7 @@ const pageSections = {
   resume: document.getElementById('view-resume'),
   profile: document.getElementById('view-profile'),
   resumes: document.getElementById('view-resumes'),
+  'interview-sim': document.getElementById('view-interview-sim'),
   settings: document.getElementById('view-settings'),
 };
 
@@ -101,6 +103,9 @@ function navigateTo(page) {
     history.replaceState(null, '', `#${target}`);
   }
   closeMobileMenu();
+  if (target === 'interview-sim' && window.loadCandidateInterviewTab) {
+    window.loadCandidateInterviewTab();
+  }
 }
 
 navItems.forEach((btn) => {
@@ -827,8 +832,13 @@ function setSelectedFile(file) {
     setProcessingState('ready');
     return;
   }
-  const lower = file.name.toLowerCase();
-  if (!lower.endsWith('.pdf') && !lower.endsWith('.docx')) {
+  const lower = (file.name || '').trim().toLowerCase();
+  const mime = (file.type || '').trim().toLowerCase();
+  const isPdf = lower.endsWith('.pdf') || (!lower.includes('.') && mime === 'application/pdf');
+  const isDocx = lower.endsWith('.docx') || (
+    !lower.includes('.') && mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
+  if (!isPdf && !isDocx) {
     selectedResumeFile = null;
     selectedFileChip.hidden = true;
     setProcessingState('failed');
@@ -843,7 +853,7 @@ function setSelectedFile(file) {
     return;
   }
   selectedResumeFile = file;
-  document.getElementById('selectedFileType').textContent = lower.endsWith('.pdf') ? 'PDF' : 'DOCX';
+  document.getElementById('selectedFileType').textContent = isPdf ? 'PDF' : 'DOCX';
   document.getElementById('selectedFileName').textContent = file.name;
   document.getElementById('selectedFileSize').textContent = formatBytes(file.size);
   selectedFileChip.hidden = false;

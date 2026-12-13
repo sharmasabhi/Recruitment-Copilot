@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Candidate Portal · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
   <div class="app-layout" id="candidateApp" hidden>
@@ -35,6 +35,10 @@
         <button type="button" class="nav-item" data-page="resumes">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
           <span class="nav-label">My Resumes</span>
+        </button>
+        <button type="button" class="nav-item" data-page="interview-sim">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
+          <span class="nav-label">AI Interview Simulator</span>
         </button>
         <button type="button" class="nav-item" data-page="settings">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -184,7 +188,7 @@
                   <strong>Drag &amp; drop PDF or DOCX here</strong>
                   <span>or click to browse files from your device</span>
                 </label>
-                <input id="resumeFile" type="file" accept=".pdf,.docx">
+                <input id="resumeFile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
 
                 <div class="file-chip" id="selectedFileChip" hidden>
                   <div class="file-chip-meta">
@@ -464,6 +468,88 @@
           </div>
         </section>
 
+        <!-- AI Interview Simulator -->
+        <section class="page-section" id="view-interview-sim" hidden>
+          <div class="matching-header-row">
+            <div>
+              <h1>AI Interview Simulator</h1>
+              <p>Practice role-specific technical interviews, receive instant AI scoring and concept feedback, and track your readiness.</p>
+            </div>
+            <span class="badge badge-admin" id="candSimEngineBadge">Engine: Ready</span>
+          </div>
+
+          <!-- Card 1: Configure Mock Interview -->
+          <div class="card">
+            <div class="card-head" style="margin-bottom:16px">
+              <div>
+                <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Configure Mock Interview</h3>
+                <span style="font-size:13px;color:#64748B">Choose your target role, difficulty tier, and question count</span>
+              </div>
+            </div>
+
+            <div class="grid-3" style="margin-bottom:14px">
+              <div class="field" style="margin-bottom:0">
+                <label for="candSimRole">Target Role</label>
+                <select id="candSimRole">
+                  <option value="Data Scientist">Data Scientist</option>
+                  <option value="Backend Developer">Backend Developer</option>
+                  <option value="Cloud Engineer">Cloud Engineer</option>
+                  <option value="AI Engineer">AI Engineer</option>
+                  <option value="Business Analyst">Business Analyst</option>
+                  <option value="DevOps Engineer">DevOps Engineer</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label for="candSimDifficulty">Difficulty</label>
+                <select id="candSimDifficulty">
+                  <option value="Easy">Easy</option>
+                  <option value="Medium" selected>Medium</option>
+                  <option value="Hard">Hard</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label for="candSimCount">Question Count (Max 10)</label>
+                <input type="number" id="candSimCount" min="1" max="10" step="1" value="5">
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <button type="button" id="candSimStartBtn" style="border-radius:8px;padding:10px 18px">Start Mock Interview</button>
+              <span class="msg" id="candSimStatus" style="margin:0"></span>
+            </div>
+          </div>
+
+          <!-- Card 2: Active Interview Session -->
+          <div class="card" id="candSimSessionCard" hidden>
+            <div class="card-head" style="margin-bottom:14px">
+              <div>
+                <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">2. Interactive Interview Questions</h3>
+                <span style="font-size:13px;color:#64748B" id="candSimSessionMeta">Session in progress</span>
+              </div>
+              <span class="badge badge-ok mono" id="candSimProgressBadge">0 / 0 Answered</span>
+            </div>
+
+            <div id="candSimQuestionsWrap" class="entries-list"></div>
+
+            <div style="display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap">
+              <button type="button" id="candSimCompleteBtn" style="border-radius:8px;padding:10px 18px">Complete Interview &amp; View Report</button>
+              <span class="msg" id="candSimCompleteStatus" style="margin:0"></span>
+            </div>
+          </div>
+
+          <!-- Card 3: My Interview Reports -->
+          <div class="card">
+            <div class="card-head" style="margin-bottom:14px">
+              <div>
+                <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">3. My Mock Interview Reports</h3>
+                <span style="font-size:13px;color:#64748B">Review your past interview scores, strengths, and concepts to improve</span>
+              </div>
+              <button type="button" class="btn-secondary btn-sm" id="candSimRefreshReportsBtn">Refresh</button>
+            </div>
+            <div id="candSimReportsWrap"></div>
+          </div>
+        </section>
+
         <!-- Settings -->
         <section class="page-section" id="view-settings" hidden>
           <div class="page-head">
@@ -504,7 +590,8 @@
     </div>
   </div>
 
-  <script src="js/auth.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/auth.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
+  <script src="js/milestone3_candidate.js?v=4"></script>
 </body>
 </html>

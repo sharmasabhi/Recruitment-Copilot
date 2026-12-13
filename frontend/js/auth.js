@@ -17,6 +17,9 @@ function clearToken() {
 
 async function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
+  if (typeof FormData !== 'undefined' && options.body instanceof FormData) {
+    headers.delete('Content-Type');
+  }
   const token = getToken();
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);

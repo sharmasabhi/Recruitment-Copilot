@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign In · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
   <main class="shell shell-narrow">
@@ -33,7 +33,10 @@
         </div>
         <div class="field">
           <label for="loginPassword">Password</label>
-          <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+          <div class="password-input-wrap">
+            <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+            <button type="button" class="password-toggle-btn" data-toggle-password="loginPassword" aria-label="Toggle password visibility" aria-pressed="false"></button>
+          </div>
         </div>
         <button type="submit" id="loginBtn" style="width:100%">Sign In</button>
         <p id="loginStatus" class="msg" role="status"></p>
@@ -52,7 +55,17 @@
         </div>
         <div class="field">
           <label for="regPassword">Password</label>
-          <input id="regPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Minimum 6 characters" required>
+          <div class="password-input-wrap">
+            <input id="regPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Minimum 6 characters" required>
+            <button type="button" class="password-toggle-btn" data-toggle-password="regPassword" aria-label="Toggle password visibility" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="regConfirmPassword">Confirm Password</label>
+          <div class="password-input-wrap">
+            <input id="regConfirmPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" required>
+            <button type="button" class="password-toggle-btn" data-toggle-password="regConfirmPassword" aria-label="Toggle password visibility" aria-pressed="false"></button>
+          </div>
         </div>
         <button type="submit" id="registerBtn" style="width:100%">Create Account</button>
         <p id="registerStatus" class="msg" role="status"></p>
@@ -73,12 +86,45 @@
     const loginBtn = document.getElementById('loginBtn');
     const registerBtn = document.getElementById('registerBtn');
 
+    const EYE_OPEN_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+    const passwordToggleButtons = Array.from(document.querySelectorAll('.password-toggle-btn[data-toggle-password]'));
+
+    function setPasswordToggleState(btn, showText) {
+      const targetId = btn?.dataset?.togglePassword;
+      const input = targetId ? document.getElementById(targetId) : null;
+      if (!input) return;
+      input.type = showText ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', showText ? 'true' : 'false');
+      btn.setAttribute('title', showText ? 'Hide password' : 'Show password');
+      btn.innerHTML = showText ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    }
+
+    function resetPasswordToggles() {
+      passwordToggleButtons.forEach((btn) => setPasswordToggleState(btn, false));
+    }
+
+    passwordToggleButtons.forEach((btn) => {
+      setPasswordToggleState(btn, false);
+      btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.togglePassword);
+        if (!input) return;
+        setPasswordToggleState(btn, input.type === 'password');
+      });
+    });
+
     function showTab(mode) {
       const isLogin = mode === 'login';
       tabLogin.classList.toggle('active', isLogin);
       tabRegister.classList.toggle('active', !isLogin);
       loginForm.hidden = !isLogin;
       registerForm.hidden = isLogin;
+      resetPasswordToggles();
+      loginStatus.textContent = '';
+      loginStatus.className = 'msg';
+      registerStatus.textContent = '';
+      registerStatus.className = 'msg';
     }
 
     tabLogin.addEventListener('click', () => showTab('login'));
@@ -125,6 +171,15 @@
 
     registerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const passwordVal = document.getElementById('regPassword').value;
+      const confirmVal = document.getElementById('regConfirmPassword').value;
+      if (passwordVal !== confirmVal) {
+        registerStatus.textContent = 'Passwords do not match.';
+        registerStatus.className = 'msg msg-error';
+        document.getElementById('regConfirmPassword').focus();
+        return;
+      }
+
       registerStatus.textContent = 'Creating account…';
       registerStatus.className = 'msg';
       registerBtn.disabled = true;
@@ -135,7 +190,7 @@
           body: JSON.stringify({
             full_name: document.getElementById('regName').value.trim(),
             email: document.getElementById('regEmail').value.trim(),
-            password: document.getElementById('regPassword').value,
+            password: passwordVal,
           }),
         });
         if (data.access_token) {

@@ -198,21 +198,23 @@ async def match_candidates_endpoint(request: Request, _admin_user: dict = Depend
     ranked = rank_candidates(candidates, current_job)
     _cache_reports(ranked)
 
-    reports = [item["skill_gap_report"] for item in ranked]
-    avg_score = round(sum(item["matching_score"] for item in ranked) / len(ranked), 1) if ranked else 0.0
-    strong_count = sum(1 for item in ranked if item["matching_score"] >= 85.0)
-    backend_name = ranked[0]["embedding_backend"] if ranked else "semantic-concept-tfidf-fallback"
+    top_ranked = ranked[:10]
+    reports = [item["skill_gap_report"] for item in top_ranked]
+    avg_score = round(sum(item["matching_score"] for item in top_ranked) / len(top_ranked), 1) if top_ranked else 0.0
+    strong_count = sum(1 for item in top_ranked if item["matching_score"] >= 80.0)
+    backend_name = top_ranked[0]["embedding_backend"] if top_ranked else "semantic-concept-tfidf-fallback"
 
     return {
         "status": "ok",
         "job": current_job,
-        "total_candidates": len(ranked),
+        "total_candidates": len(top_ranked),
+        "total_evaluated": len(ranked),
         "reports_generated": len(reports),
-        "coverage_percent": 100.0 if ranked else 0.0,
+        "coverage_percent": 100.0 if top_ranked else 0.0,
         "strong_matches": strong_count,
         "average_score": avg_score,
         "embedding_backend": backend_name,
-        "ranked_candidates": ranked,
+        "ranked_candidates": top_ranked,
         "skill_gap_reports": reports,
     }
 

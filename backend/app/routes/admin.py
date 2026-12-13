@@ -1,11 +1,13 @@
 from collections import Counter
 from pathlib import Path
+from typing import Any
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from app.auth import require_admin
 from app.candidate_data import fetch_all_hydrated_candidates, fetch_hydrated_candidate_detail
 from app.db import get_db_connection
 from app.routes.matching import get_active_job, get_matching_summary, remove_cached_report
+from interview.db_store import ensure_milestone3_tables
 from matching.embeddings import active_embedding_backend
 from matching.evaluate import evaluate_candidate
 
@@ -258,6 +260,33 @@ def get_candidate_detail(candidate_id: str, _admin_user: dict = Depends(require_
     }
 
 
+def _cascade_delete_candidate_in_tx(cur, candidate_uuid: str) -> list[str]:
+    """Delete a non-admin candidate's child records, profile, and user row inside an open DB transaction."""
+    cur.execute(
+        "SELECT file_path FROM public.resumes WHERE candidate_id = %s::uuid AND COALESCE(file_path, '') <> ''",
+        (candidate_uuid,),
+    )
+    file_paths = [row["file_path"] for row in cur.fetchall() if row.get("file_path")]
+
+    for tbl in ("skills", "education", "experience", "projects", "certifications", "resumes"):
+        cur.execute(f"DELETE FROM public.{tbl} WHERE candidate_id = %s::uuid", (candidate_uuid,))
+
+    cur.execute("DELETE FROM public.profiles WHERE id = %s::uuid", (candidate_uuid,))
+    cur.execute("DELETE FROM public.users WHERE id = %s::uuid AND role = 'candidate'", (candidate_uuid,))
+    return file_paths
+
+
+def _cleanup_uploaded_files(file_paths: list[str]) -> None:
+    upload_root = (Path(__file__).resolve().parents[2] / "uploads").resolve()
+    for raw_path in file_paths:
+        try:
+            candidate_file = Path(raw_path).resolve()
+            if candidate_file.is_file() and upload_root in candidate_file.parents:
+                candidate_file.unlink()
+        except OSError:
+            pass
+
+
 @router.delete("/candidates/{candidate_id}")
 def delete_candidate(candidate_id: str, admin_user: dict = Depends(require_admin)):
     """Permanently delete a non-admin candidate and all child records in a safe transaction."""
@@ -269,7 +298,6 @@ def delete_candidate(candidate_id: str, admin_user: dict = Depends(require_admin
     if parsed_uuid == str(admin_user.get("id")):
         raise HTTPException(status_code=403, detail="Administrator accounts cannot be deleted.")
 
-    upload_root = (Path(__file__).resolve().parents[2] / "uploads").resolve()
     file_paths: list[str] = []
 
     with get_db_connection() as conn:
@@ -285,29 +313,101 @@ def delete_candidate(candidate_id: str, admin_user: dict = Depends(require_admin
             if target.get("role") == "admin" or (target.get("email") or "").strip().lower() == "admin@resume.com":
                 raise HTTPException(status_code=403, detail="Administrator accounts cannot be deleted.")
 
-            cur.execute(
-                "SELECT file_path FROM public.resumes WHERE candidate_id = %s::uuid AND COALESCE(file_path, '') <> ''",
-                (parsed_uuid,),
-            )
-            file_paths = [row["file_path"] for row in cur.fetchall() if row.get("file_path")]
-
-            for tbl in ("skills", "education", "experience", "projects", "certifications", "resumes"):
-                cur.execute(f"DELETE FROM public.{tbl} WHERE candidate_id = %s::uuid", (parsed_uuid,))
-
-            cur.execute("DELETE FROM public.profiles WHERE id = %s::uuid", (parsed_uuid,))
-            cur.execute("DELETE FROM public.users WHERE id = %s::uuid AND role = 'candidate'", (parsed_uuid,))
+            file_paths = _cascade_delete_candidate_in_tx(cur, parsed_uuid)
         conn.commit()
 
-    for raw_path in file_paths:
-        try:
-            candidate_file = Path(raw_path).resolve()
-            if candidate_file.is_file() and upload_root in candidate_file.parents:
-                candidate_file.unlink()
-        except OSError:
-            pass
-
+    _cleanup_uploaded_files(file_paths)
     remove_cached_report(parsed_uuid)
     return {"status": "ok", "message": "Candidate deleted successfully", "candidate_id": parsed_uuid}
+
+
+@router.delete("/interview-reports/{report_id}")
+def delete_interview_report(
+    report_id: str,
+    candidate_id: str | None = Query(default=None),
+    candidate_email: str | None = Query(default=None),
+    payload: dict[str, Any] | None = Body(default=None),
+    admin_user: dict = Depends(require_admin),
+):
+    """Delete an interview report, its linked session, and any matching non-admin candidate profile."""
+    try:
+        parsed_report_id = str(uuid.UUID(report_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid interview report ID.") from exc
+
+    ensure_milestone3_tables()
+    body = payload if isinstance(payload, dict) else {}
+    hint_cid = candidate_id or body.get("candidate_id")
+    hint_email = (candidate_email or body.get("candidate_email") or "").strip().lower()
+
+    file_paths: list[str] = []
+    deleted_candidate_id: str | None = None
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id::text AS id, session_id::text AS session_id,
+                       candidate_id::text AS candidate_id, candidate_email
+                FROM public.interview_reports
+                WHERE id = %s::uuid
+                """,
+                (parsed_report_id,),
+            )
+            report = cur.fetchone()
+            if not report:
+                raise HTTPException(status_code=404, detail="Interview report not found.")
+
+            session_id = report.get("session_id")
+            lookup_cid = report.get("candidate_id") or hint_cid
+            lookup_email = (report.get("candidate_email") or hint_email or "").strip().lower()
+
+            target = None
+            if lookup_cid:
+                try:
+                    valid_cid = str(uuid.UUID(str(lookup_cid)))
+                    cur.execute(
+                        "SELECT id::text AS id, email, role FROM public.users WHERE id = %s::uuid",
+                        (valid_cid,),
+                    )
+                    target = cur.fetchone()
+                except ValueError:
+                    target = None
+
+            if not target and lookup_email and lookup_email != "admin@resume.com":
+                cur.execute(
+                    "SELECT id::text AS id, email, role FROM public.users WHERE LOWER(email) = %s",
+                    (lookup_email,),
+                )
+                target = cur.fetchone()
+
+            cur.execute("DELETE FROM public.interview_reports WHERE id = %s::uuid", (parsed_report_id,))
+            if session_id:
+                cur.execute("DELETE FROM public.interview_sessions WHERE id = %s::uuid", (session_id,))
+
+            if target:
+                target_email = (target.get("email") or "").strip().lower()
+                is_admin_target = (
+                    target.get("role") == "admin"
+                    or target_email == "admin@resume.com"
+                    or str(target.get("id")) == str(admin_user.get("id"))
+                )
+                if not is_admin_target:
+                    deleted_candidate_id = str(target["id"])
+                    file_paths = _cascade_delete_candidate_in_tx(cur, deleted_candidate_id)
+        conn.commit()
+
+    if deleted_candidate_id:
+        _cleanup_uploaded_files(file_paths)
+        remove_cached_report(deleted_candidate_id)
+
+    return {
+        "status": "ok",
+        "message": "Interview report and candidate profile deleted successfully",
+        "report_id": parsed_report_id,
+        "deleted_candidate_id": deleted_candidate_id,
+        "candidate_deleted": bool(deleted_candidate_id),
+    }
 
 
 @router.get("/resumes")

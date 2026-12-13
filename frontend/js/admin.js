@@ -6,10 +6,11 @@ const ADMIN_SIDEBAR_KEY = 'rc_admin_sidebar_collapsed';
 
 const PAGE_TITLES = {
   dashboard:  'Dashboard',
-  matching:   'HR AI Candidate Matching & Skill Gap',
+  matching:   'AI Candidate Matching & Skill Gap',
+  interview:  'AI Interview & Evaluation Engine',
+  ats:        'ATS Candidate Synchronization & Pipeline',
   candidates: 'Candidates',
   resumes:    'Resume Screening',
-  analytics:  'Profile Management',
   settings:   'Settings',
 };
 
@@ -26,9 +27,10 @@ const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
 const pageSections = {
   dashboard:  document.getElementById('view-admin-dashboard'),
   matching:   document.getElementById('view-admin-matching'),
+  interview:  document.getElementById('view-admin-interview'),
+  ats:        document.getElementById('view-admin-ats'),
   candidates: document.getElementById('view-admin-candidates'),
   resumes:    document.getElementById('view-admin-resumes'),
-  analytics:  document.getElementById('view-admin-analytics'),
   settings:   document.getElementById('view-admin-settings'),
 };
 
@@ -43,6 +45,7 @@ const skillGapModalBody     = document.getElementById('skillGapModalBody');
 const skillGapModalTitle    = document.getElementById('skillGapModalTitle');
 
 const deleteConfirmModal  = document.getElementById('deleteConfirmModal');
+const deleteModalTitle    = document.getElementById('deleteModalTitle');
 const deleteModalCloseBtn = document.getElementById('deleteModalCloseBtn');
 const deleteConfirmText   = document.getElementById('deleteConfirmText');
 const deleteErrorMsg      = document.getElementById('deleteErrorMsg');
@@ -170,10 +173,13 @@ navItems.forEach(btn => {
 
 window.addEventListener('hashchange', () => {
   const page = window.location.hash.replace('#', '');
-  if (pageSections[page]) navigateTo(page);
+  navigateTo(pageSections[page] ? page : 'dashboard');
 });
 
-document.getElementById('goToMatchingBtn')?.addEventListener('click', () => navigateTo('matching'));
+const goToMatchingBtn = document.getElementById('goToMatchingBtn');
+if (goToMatchingBtn) {
+  goToMatchingBtn.addEventListener('click', () => navigateTo('matching'));
+}
 
 function loadPageData(page) {
   if (page === 'dashboard' && !loaded.dashboard) {
@@ -188,9 +194,11 @@ function loadPageData(page) {
     loaded.resumes = true;
     loadResumes();
   }
-  if (page === 'analytics' && !loaded.analytics) {
-    loaded.analytics = true;
-    loadAnalytics();
+  if (page === 'interview' && window.loadAdminInterviewTab) {
+    window.loadAdminInterviewTab();
+  }
+  if (page === 'ats' && window.loadAdminAtsTab) {
+    window.loadAdminAtsTab();
   }
 }
 
@@ -377,6 +385,32 @@ async function openCandidateModal(candidateId) {
     modalBody.innerHTML = `<p style="color:var(--danger);text-align:center;padding:32px">Failed to load candidate: ${escapeHtml(err.message)}</p>`;
   }
 }
+window.openCandidateModal = openCandidateModal;
+
+window.openCandidateProfileByIdOrEmail = async function openCandidateProfileByIdOrEmail(candidateId, email, name = 'Candidate') {
+  if (candidateId) {
+    return openCandidateModal(candidateId);
+  }
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cachedMatch = allCandidatesCache.find(c => cleanEmail && String(c.email || '').toLowerCase() === cleanEmail);
+  if (cachedMatch?.id) {
+    return openCandidateModal(cachedMatch.id);
+  }
+  if (cleanEmail) {
+    try {
+      const resp = await apiFetch(`/api/admin/candidates?q=${encodeURIComponent(cleanEmail)}`);
+      const match = (resp.candidates || []).find(c => String(c.email || '').toLowerCase() === cleanEmail);
+      if (match?.id) {
+        return openCandidateModal(match.id);
+      }
+    } catch {
+      // Fall through to helpful notice
+    }
+  }
+  candidateModal.hidden = false;
+  modalTitle.textContent = `${name} · Preview Profile`;
+  modalBody.innerHTML = `<div class="empty-state" style="padding:28px"><p style="margin:0;color:#475569">No registered candidate profile exists for <strong>${escapeHtml(cleanEmail || name)}</strong> (simulator preview entry).</p></div>`;
+};
 
 function renderCandidateModal(d) {
   const p = d.profile || d;
@@ -537,24 +571,71 @@ function renderCandidateModal(d) {
   `;
 }
 
-// ── DELETE CANDIDATE CONFIRMATION & STATE SYNC ───────────────────────────────
-function openDeleteCandidateModal(id, name, email) {
-  if (!deleteConfirmModal || !id) return;
-  pendingDeleteTarget = { id, name: name || 'this candidate', email: email || '' };
-  const label = email ? `${pendingDeleteTarget.name} (${email})` : pendingDeleteTarget.name;
-  deleteConfirmText.textContent = `Are you sure you want to permanently delete ${label} and all their resume records? This action cannot be undone.`;
+// ── SHARED DELETE CONFIRMATION & CANDIDATE SYNC ────────────────────────────
+function syncDeletedCandidateFromCaches(deletedId) {
+  if (deletedId) {
+    allCandidatesCache = allCandidatesCache.filter(c => String(c.id) !== String(deletedId));
+    renderCandidateSkillFilterPills(allCandidatesCache);
+    renderCandidateDirectory(allCandidatesCache);
+    if (candidateModal && !candidateModal.hidden) candidateModal.hidden = true;
+  }
+  loaded.dashboard = false;
+  loaded.candidates = false;
+  loaded.resumes = false;
+  loadOverview();
+  const candView = document.getElementById('view-admin-candidates');
+  if (candView && !candView.hidden && typeof loadCandidates === 'function') {
+    loadCandidates();
+  }
+}
+window.syncDeletedCandidateFromCaches = syncDeletedCandidateFromCaches;
+
+function openAdminDeleteModal({ title, message, confirmLabel, onConfirm, onCancel }) {
+  if (!deleteConfirmModal) return;
+  pendingDeleteTarget = {
+    confirmLabel: confirmLabel || 'Delete',
+    onConfirm,
+    onCancel,
+  };
+  if (deleteModalTitle) deleteModalTitle.textContent = title || 'Confirm Delete';
+  if (deleteConfirmText) deleteConfirmText.textContent = message || 'Are you sure? This action cannot be undone.';
   if (deleteErrorMsg) {
     deleteErrorMsg.textContent = '';
     deleteErrorMsg.hidden = true;
   }
   confirmDeleteBtn.disabled = false;
-  confirmDeleteBtn.textContent = 'Delete Candidate';
+  confirmDeleteBtn.textContent = pendingDeleteTarget.confirmLabel;
   deleteConfirmModal.hidden = false;
 }
+window.openAdminDeleteModal = openAdminDeleteModal;
 
-function closeDeleteModal() {
+function openDeleteCandidateModal(id, name, email) {
+  if (!id) return;
+  const displayName = name || 'this candidate';
+  const label = email ? `${displayName} (${email})` : displayName;
+  openAdminDeleteModal({
+    title: 'Delete Candidate',
+    message: `Are you sure you want to permanently delete ${label} and all their resume records? This action cannot be undone.`,
+    confirmLabel: 'Delete Candidate',
+    onConfirm: async () => {
+      await apiFetch(`/api/admin/candidates/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const row = document.querySelector(`#candidatesTbody tr[data-candidate-id="${CSS.escape(id)}"]`);
+      if (row) {
+        row.style.transition = 'opacity 0.18s ease';
+        row.style.opacity = '0';
+      }
+      setTimeout(() => {
+        syncDeletedCandidateFromCaches(id);
+      }, row ? 160 : 0);
+    },
+  });
+}
+
+function closeDeleteModal(cancelled = false) {
+  const cb = cancelled && pendingDeleteTarget ? pendingDeleteTarget.onCancel : null;
   if (deleteConfirmModal) deleteConfirmModal.hidden = true;
   pendingDeleteTarget = null;
+  if (typeof cb === 'function') cb();
 }
 
 document.addEventListener('click', (e) => {
@@ -567,15 +648,15 @@ document.addEventListener('click', (e) => {
   );
 });
 
-deleteModalCloseBtn?.addEventListener('click', closeDeleteModal);
-cancelDeleteBtn?.addEventListener('click', closeDeleteModal);
+deleteModalCloseBtn?.addEventListener('click', () => closeDeleteModal(true));
+cancelDeleteBtn?.addEventListener('click', () => closeDeleteModal(true));
 deleteConfirmModal?.addEventListener('click', (e) => {
-  if (e.target === deleteConfirmModal) closeDeleteModal();
+  if (e.target === deleteConfirmModal) closeDeleteModal(true);
 });
 
 confirmDeleteBtn?.addEventListener('click', async () => {
-  if (!pendingDeleteTarget) return;
-  const { id } = pendingDeleteTarget;
+  if (!pendingDeleteTarget || typeof pendingDeleteTarget.onConfirm !== 'function') return;
+  const { confirmLabel, onConfirm } = pendingDeleteTarget;
   confirmDeleteBtn.disabled = true;
   confirmDeleteBtn.textContent = 'Deleting…';
   if (deleteErrorMsg) {
@@ -584,34 +665,15 @@ confirmDeleteBtn?.addEventListener('click', async () => {
   }
 
   try {
-    await apiFetch(`/api/admin/candidates/${encodeURIComponent(id)}`, { method: 'DELETE' });
-
-    const row = document.querySelector(`#candidatesTbody tr[data-candidate-id="${CSS.escape(id)}"]`);
-    if (row) {
-      row.style.transition = 'opacity 0.18s ease';
-      row.style.opacity = '0';
-    }
-
-    allCandidatesCache = allCandidatesCache.filter(c => String(c.id) !== String(id));
-    setTimeout(() => {
-      renderCandidateSkillFilterPills(allCandidatesCache);
-      renderCandidateDirectory(allCandidatesCache);
-    }, row ? 160 : 0);
-
-    if (!candidateModal.hidden) candidateModal.hidden = true;
-    closeDeleteModal();
-
-    loaded.dashboard = false;
-    loaded.resumes = false;
-    loaded.analytics = false;
-    loadOverview();
+    await onConfirm();
+    closeDeleteModal(false);
   } catch (err) {
     if (deleteErrorMsg) {
-      deleteErrorMsg.textContent = err.message || 'Failed to delete candidate.';
+      deleteErrorMsg.textContent = err.message || 'Delete failed.';
       deleteErrorMsg.hidden = false;
     }
     confirmDeleteBtn.disabled = false;
-    confirmDeleteBtn.textContent = 'Delete Candidate';
+    confirmDeleteBtn.textContent = confirmLabel;
   }
 });
 
@@ -624,7 +686,7 @@ if (skillGapModalCloseBtn) {
 }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (deleteConfirmModal && !deleteConfirmModal.hidden) { closeDeleteModal(); return; }
+    if (deleteConfirmModal && !deleteConfirmModal.hidden) { closeDeleteModal(true); return; }
     if (!candidateModal.hidden) candidateModal.hidden = true;
     if (skillGapModal && !skillGapModal.hidden) skillGapModal.hidden = true;
   }
@@ -787,26 +849,49 @@ function rankMedalHtml(rank) {
 }
 
 function renderMatchingResults(data) {
-  latestMatchPayload = data;
+  const rawList = Array.isArray(data?.ranked_candidates) ? [...data.ranked_candidates] : [];
+  rawList.sort((a, b) => {
+    const sa = Number(a.overall_score ?? a.matching_score ?? a['Match Score'] ?? 0);
+    const sb = Number(b.overall_score ?? b.matching_score ?? b['Match Score'] ?? 0);
+    return sb - sa;
+  });
+  const list = rawList.slice(0, 10);
+  const topCount = list.length;
+  const topAvg = topCount
+    ? (list.reduce((sum, item) => sum + Number(item.overall_score ?? item.matching_score ?? item['Match Score'] ?? 0), 0) / topCount).toFixed(1)
+    : '0.0';
+  const topStrong = list.filter(item => {
+    const scoreVal = Number(item.overall_score ?? item.matching_score ?? item['Match Score'] ?? 0);
+    return (item.fit_label || '') === 'Strong Fit' || scoreVal >= 80;
+  }).length;
+
+  latestMatchPayload = {
+    ...data,
+    total_candidates: topCount,
+    strong_matches: topStrong,
+    average_score: Number(topAvg),
+    ranked_candidates: list,
+    skill_gap_reports: list.map(item => item.skill_gap_report).filter(Boolean),
+  };
+
   const panel = document.getElementById('matchingResultsPanel');
   if (!panel) return;
   panel.hidden = false;
 
   setText('embeddingEngineBadge', `Engine: ${data.embedding_backend || 'semantic'}`);
-  setText('matchTotalCandidates', String(data.total_candidates ?? 0));
-  setText('matchCoverage', `${data.coverage_percent ?? 100}%`);
-  setText('matchStrongCount', String(data.strong_matches ?? 0));
-  setText('matchAvgScore', `${data.average_score ?? 0}%`);
+  setText('matchTotalCandidates', String(topCount));
+  setText('matchCoverage', `${topCount ? (data.coverage_percent ?? 100) : 0}%`);
+  setText('matchStrongCount', String(topStrong));
+  setText('matchAvgScore', `${topAvg}%`);
 
   const body = document.getElementById('matchingLeaderboardBody');
-  const list = data.ranked_candidates || [];
   if (!list.length) {
     body.innerHTML = `<div style="text-align:center;padding:28px;color:var(--text-muted)">No registered candidates found in the database.</div>`;
     return;
   }
 
   body.innerHTML = list.map((c, idx) => {
-    const rank = c.rank || (idx + 1);
+    const rank = idx + 1;
     const numScore = Number(c.overall_score ?? c.matching_score ?? c['Match Score'] ?? 0);
     const score = numScore.toFixed(1);
     const fitLabel = c.fit_label || (numScore >= 80 ? 'Strong Fit' : (numScore >= 60 ? 'Moderate Fit' : 'Low Fit'));
@@ -879,8 +964,8 @@ async function runCandidateMatching() {
     if (data?.job) renderParsedJd(data.job);
     renderMatchingResults(data);
     loaded.dashboard = false;
-    loaded.analytics = false;
-    setMatchingStatus(`Ranked ${data.total_candidates} candidate(s) with 100% Skill Gap Reports generated.`);
+    const shownCount = (latestMatchPayload?.ranked_candidates || []).length;
+    setMatchingStatus(`Ranked ${shownCount} candidate(s) with 100% Skill Gap Reports generated.`);
   } catch (err) {
     setMatchingStatus(err.message || 'Matching failed.', true);
   } finally {
@@ -1030,81 +1115,6 @@ async function loadResumes() {
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--danger)">Failed to load resume records.</td></tr>`;
     console.error(err);
-  }
-}
-
-// ── ANALYTICS CHARTS ─────────────────────────────────────────────────────────
-function renderAnalyticsBarChart(containerId, rows, colorStyle = '') {
-  const container = document.getElementById(containerId);
-  if (!container) return;
-  if (!rows.length) {
-    container.innerHTML = `<p style="color:var(--text-muted);font-size:13.5px;margin:0">Run candidate matching or parse resumes to populate chart data.</p>`;
-    return;
-  }
-  const maxVal = Math.max(1, ...rows.map(r => r.value));
-  container.innerHTML = rows.map(r => {
-    const widthPct = Math.round((r.value / maxVal) * 100);
-    return `
-      <div class="chart-bar-row">
-        <div class="chart-bar-head">
-          <span>${escapeHtml(r.label)}</span>
-          <span class="mono">${escapeHtml(String(r.display ?? r.value))}</span>
-        </div>
-        <div class="chart-bar-track">
-          <div class="chart-bar-fill" style="width:${widthPct}%;${r.color || colorStyle}"></div>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-async function loadAnalytics() {
-  try {
-    const resp = await apiFetch('/api/admin/analytics');
-    const data = resp.metrics || resp;
-
-    setText('anTotalUsers', data.total_users ?? '—');
-    setText('anCandidates', data.total_candidates ?? '—');
-    setText('anParsedResumes', data.parsed_resumes ?? '—');
-    setText('anProfilesCompleted', data.completed_profiles ?? data.profiles_completed ?? '—');
-
-    const tc = Number(data.total_candidates) || 0;
-    const pc = Number(data.profiles_created) || 0;
-    const pcomp = Number(data.completed_profiles ?? data.profiles_completed) || 0;
-    const tr = Number(data.total_resumes) || 0;
-    const pr = Number(data.parsed_resumes) || 0;
-
-    setText('anProfilesCreatedSub', tc ? `${pct(pc, tc)} with active profiles` : '');
-    setText('anProfilesCompletedSub', pc ? `${pct(pcomp, pc)} of profiles` : '');
-    setText('anParsedResumesSub', tr ? `${pct(pr, tr)} of ${tr} uploaded` : '');
-
-    const dist = resp.score_distribution || {};
-    const totalMatched = (dist.strong || 0) + (dist.good || 0) + (dist.partial || 0) + (dist.low || 0);
-    if (totalMatched > 0) {
-      setText('scoreDistBadge', `${totalMatched} Ranked`);
-      renderAnalyticsBarChart('scoreDistChart', [
-        { label: 'Strong Match (≥ 85%)', value: dist.strong || 0, color: 'background:var(--success)' },
-        { label: 'Good Match (65% – 84%)', value: dist.good || 0, color: 'background:var(--primary)' },
-        { label: 'Partial Match (40% – 64%)', value: dist.partial || 0, color: 'background:var(--warning)' },
-        { label: 'Low Match (< 40%)', value: dist.low || 0, color: 'background:var(--danger)' },
-      ]);
-    } else {
-      setText('scoreDistBadge', 'Profile Readiness');
-      renderAnalyticsBarChart('scoreDistChart', [
-        { label: 'Completed Profiles (≥ 80%)', value: pcomp, color: 'background:var(--success)' },
-        { label: 'In Progress (20% – 79%)', value: Number(data.in_progress_profiles) || 0, color: 'background:var(--primary)' },
-        { label: 'Starter (< 20%)', value: Number(data.starter_profiles) || 0, color: 'background:var(--warning)' },
-      ]);
-    }
-
-    const topSkills = (resp.top_skills || []).map(item => ({
-      label: item.skill,
-      value: item.count,
-      display: `${item.count} candidate${item.count === 1 ? '' : 's'}`,
-    }));
-    renderAnalyticsBarChart('topSkillsChart', topSkills);
-  } catch (err) {
-    console.error('Analytics load failed:', err);
   }
 }
 
