@@ -30,7 +30,11 @@ class ChangePasswordRequest(BaseModel):
 
 
 def _redirect_for_role(role: str) -> str:
-    return "/admin.html" if role == "admin" else "/index.html"
+    if role == "admin":
+        return "/admin.html"
+    if role == "hr_manager":
+        return "/hr.html"
+    return "/index.html"
 
 
 @router.post("/register")

@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,15 +19,18 @@ if str(BACKEND_DIR) not in sys.path:
 load_dotenv(ROOT_DIR / ".env")
 load_dotenv(BACKEND_DIR / ".env")
 
-from app.auth import get_current_user, provision_admin
+from app.auth import get_current_user, provision_admin, provision_hr_manager
 from app.db import get_db_connection
+from app.m4_store import ensure_milestone4_tables
 from app.parser.extract import extract_text_from_docx, parse_text, read_resume
 from app.routes.admin import router as admin_router
 from app.routes.ats import router as ats_router
 from app.routes.auth import router as auth_router
 from app.routes.candidate import router as candidate_router
+from app.routes.feedback import router as feedback_router
 from app.routes.interview import router as interview_router
 from app.routes.matching import router as matching_router
+from app.routes.voice import router as voice_router
 from interview.db_store import ensure_milestone3_tables
 from matching.embeddings import warmup_embedding_engine
 
@@ -57,11 +61,19 @@ async def lifespan(_app: FastAPI):
         ensure_milestone3_tables()
     except Exception as exc:
         logger.warning("Milestone 3 schema check skipped: %s", exc)
+    try:
+        ensure_milestone4_tables()
+    except Exception as exc:
+        logger.warning("Milestone 4 schema check skipped: %s", exc)
     if os.getenv("ADMIN_EMAIL") and os.getenv("ADMIN_PASSWORD"):
         try:
             provision_admin()
         except Exception as exc:
             logger.warning("Admin startup provisioning skipped: %s", exc)
+    try:
+        provision_hr_manager()
+    except Exception as exc:
+        logger.warning("HR Manager startup provisioning skipped: %s", exc)
     yield
 
 
@@ -87,6 +99,8 @@ app.include_router(admin_router)
 app.include_router(matching_router)
 app.include_router(interview_router)
 app.include_router(ats_router)
+app.include_router(voice_router)
+app.include_router(feedback_router)
 
 
 @app.get("/health")
@@ -137,6 +151,7 @@ def _resolve_upload_suffix(filename: str | None, content_type: str | None) -> st
 @app.post("/api/resumes/parse")
 @app.post("/api/resumes/upload")
 async def parse_resume(file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    started = time.perf_counter()
     suffix = _resolve_upload_suffix(file.filename, file.content_type)
     content = await file.read()
     if not content:
@@ -162,6 +177,7 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
         parsed = parse_text(text)
         extracted_preview = text[:50000]
         extraction_summary = _build_extraction_summary(parsed)
+        duration_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
 
         with get_db_connection() as conn:
             with conn.cursor() as cur:
@@ -169,9 +185,9 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
                     """
                     INSERT INTO public.resumes (
                         candidate_id, file_name, file_type, upload_status,
-                        extracted_text, parsed_data, parsed_at
+                        extracted_text, parsed_data, parse_duration_ms, parsed_at
                     )
-                    VALUES (%s::uuid, %s, %s, 'parsed', %s, %s::jsonb, now())
+                    VALUES (%s::uuid, %s, %s, 'parsed', %s, %s::jsonb, %s, now())
                     RETURNING id::text AS id, created_at, parsed_at
                     """,
                     (
@@ -180,6 +196,7 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
                         file_type,
                         extracted_preview,
                         json.dumps(parsed),
+                        duration_ms,
                     ),
                 )
                 saved_resume = cur.fetchone()
@@ -189,6 +206,7 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
             "status": "parsed",
             "resume_id": saved_resume["id"] if saved_resume else None,
             "file_name": file.filename,
+            "parse_duration_ms": duration_ms,
             "extracted_text": extracted_preview,
             "profile_data": parsed,
             "extraction_summary": extraction_summary,
@@ -197,17 +215,18 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
         raise
     except Exception as exc:
         err_msg = str(exc) if isinstance(exc, ValueError) else f"Could not parse this resume: {type(exc).__name__}"
+        duration_ms = max(1, int(round((time.perf_counter() - started) * 1000)))
         try:
             with get_db_connection() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
                         INSERT INTO public.resumes (
-                            candidate_id, file_name, file_type, upload_status, error_message
+                            candidate_id, file_name, file_type, upload_status, error_message, parse_duration_ms
                         )
-                        VALUES (%s::uuid, %s, %s, 'failed', %s)
+                        VALUES (%s::uuid, %s, %s, 'failed', %s, %s)
                         """,
-                        (current_user["id"], safe_name, file_type, err_msg[:500]),
+                        (current_user["id"], safe_name, file_type, err_msg[:500], duration_ms),
                     )
                 conn.commit()
         except Exception:

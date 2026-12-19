@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.auth import require_admin
+from app.auth import require_hr_manager
 from ats.sync import (
     fetch_ats_logs,
     fetch_synced_candidates,
@@ -28,12 +28,12 @@ class ATSStatusUpdateRequest(BaseModel):
 
 
 @router.get("/providers")
-def api_ats_providers(_admin: dict = Depends(require_admin)):
+def api_ats_providers(_hr: dict = Depends(require_hr_manager)):
     return {"providers": list_ats_providers()}
 
 
 @router.post("/sync/{provider}")
-def api_sync_ats_provider(provider: str, _admin: dict = Depends(require_admin)):
+def api_sync_ats_provider(provider: str, _hr: dict = Depends(require_hr_manager)):
     try:
         result = sync_ats_candidates(provider)
     except ValueError as exc:
@@ -45,7 +45,7 @@ def api_sync_ats_provider(provider: str, _admin: dict = Depends(require_admin)):
 
 
 @router.post("/update-status")
-def api_ats_update_status(body: ATSStatusUpdateRequest, _admin: dict = Depends(require_admin)):
+def api_ats_update_status(body: ATSStatusUpdateRequest, _hr: dict = Depends(require_hr_manager)):
     return push_interview_status_to_ats(
         provider=body.provider,
         candidate_email_or_id=body.candidate_email_or_id,
@@ -61,7 +61,7 @@ def api_ats_update_status(body: ATSStatusUpdateRequest, _admin: dict = Depends(r
 def api_ats_logs(
     provider: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    _admin: dict = Depends(require_admin),
+    _hr: dict = Depends(require_hr_manager),
 ):
     try:
         active_filter = normalize_ats_provider(provider)
@@ -79,7 +79,7 @@ def api_ats_logs(
 def api_ats_synced_candidates(
     provider: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=200),
-    _admin: dict = Depends(require_admin),
+    _hr: dict = Depends(require_hr_manager),
 ):
     try:
         active_filter = normalize_ats_provider(provider)

@@ -80,6 +80,7 @@ def start_session(
     created_by: str | None = None,
     questions: list[dict[str, Any]] | None = None,
     engine: str | None = None,
+    ats_provider: str | None = None,
 ) -> dict[str, Any]:
     """Create an active interview session using exact pre-generated questions or generating fresh ones."""
     ensure_milestone3_tables()
@@ -101,6 +102,8 @@ def start_session(
         session_engine = generated["engine"]
 
     valid_cid = _validate_uuid(candidate_id)
+    clean_email = (candidate_email or "").strip().lower()[:254]
+    clean_ats = (ats_provider or "").strip().lower() or None
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
@@ -108,20 +111,21 @@ def start_session(
                 """
                 INSERT INTO public.interview_sessions (
                     candidate_id, candidate_name, candidate_email,
-                    job_role, difficulty, status, questions, answers, created_by
+                    job_role, difficulty, status, questions, answers, ats_provider, created_by
                 )
-                VALUES (%s::uuid, %s, %s, %s, %s, 'in_progress', %s::jsonb, '[]'::jsonb, %s)
+                VALUES (%s::uuid, %s, %s, %s, %s, 'in_progress', %s::jsonb, '[]'::jsonb, %s, %s)
                 RETURNING id::text AS id, candidate_id::text AS candidate_id,
                           candidate_name, candidate_email, job_role, difficulty,
-                          status, questions, answers, created_at
+                          status, questions, answers, ats_provider, created_at
                 """,
                 (
                     valid_cid,
                     (candidate_name or "Candidate").strip()[:120],
-                    (candidate_email or "").strip().lower()[:254],
+                    clean_email,
                     session_role,
                     session_diff,
                     json.dumps(session_questions),
+                    clean_ats,
                     created_by or "",
                 ),
             )
@@ -136,6 +140,7 @@ def start_session(
         "job_role": session["job_role"],
         "difficulty": session["difficulty"],
         "status": session["status"],
+        "ats_provider": session.get("ats_provider") or "",
         "engine": session_engine,
         "question_count": len(session["questions"] or []),
         "questions": session["questions"],
@@ -155,7 +160,7 @@ def _load_session(session_id: str) -> dict[str, Any]:
                 """
                 SELECT id::text AS id, candidate_id::text AS candidate_id,
                        candidate_name, candidate_email, job_role, difficulty,
-                       status, questions, answers, created_at, completed_at
+                       status, questions, answers, ats_provider, created_at, completed_at
                 FROM public.interview_sessions
                 WHERE id = %s::uuid
                 """,
@@ -175,7 +180,7 @@ def submit_answer(
 ) -> dict[str, Any]:
     """Evaluate one answer in real time and persist it to the session."""
     session = _load_session(session_id)
-    if acting_user and acting_user.get("role") != "admin":
+    if acting_user and acting_user.get("role") not in {"admin", "hr_manager"}:
         if str(session.get("candidate_id") or "") != str(acting_user.get("id") or ""):
             raise PermissionError("You do not have access to this interview session.")
 
@@ -228,7 +233,7 @@ def complete_session(
 ) -> dict[str, Any]:
     """Finalize interview session, store Interview Report in PostgreSQL, and push ATS status update."""
     session = _load_session(session_id)
-    if acting_user and acting_user.get("role") != "admin":
+    if acting_user and acting_user.get("role") not in {"admin", "hr_manager"}:
         if str(session.get("candidate_id") or "") != str(acting_user.get("id") or ""):
             raise PermissionError("You do not have access to this interview session.")
 
@@ -269,7 +274,10 @@ def complete_session(
         conn.commit()
 
     report_draft = build_interview_report(session, answers)
-    provider = resolve_candidate_ats_provider(session.get("candidate_email"), ats_provider)
+    provider = resolve_candidate_ats_provider(
+        session.get("candidate_email"),
+        ats_provider or session.get("ats_provider"),
+    )
     ats_target = session.get("candidate_email") or session.get("candidate_id") or session.get("candidate_name") or session["id"]
     ats_res = push_interview_status_to_ats(
         provider=provider,

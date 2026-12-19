@@ -1,11 +1,13 @@
 const SIDEBAR_STATE_KEY = 'rc_sidebar_collapsed';
 const PAGE_TITLES = {
-  dashboard: 'Dashboard',
-  resume: 'Resume Upload',
-  profile: 'My Profile',
-  resumes: 'My Resumes',
-  'interview-sim': 'AI Interview Simulator',
-  settings: 'Settings',
+  dashboard:         'Dashboard',
+  resume:            'Resume Upload',
+  profile:           'My Profile',
+  applications:      'Applications / Status',
+  'voice-screening': 'Voice Screening',
+  'interview-sim':   'AI Interview Simulator',
+  feedback:          'Feedback / UAT',
+  settings:          'Settings',
 };
 
 const appRoot = document.getElementById('candidateApp');
@@ -16,12 +18,14 @@ const mobileMenuBtn = document.getElementById('mobileMenuBtn');
 const topbarPageTitle = document.getElementById('topbarPageTitle');
 const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
 const pageSections = {
-  dashboard: document.getElementById('view-dashboard'),
-  resume: document.getElementById('view-resume'),
-  profile: document.getElementById('view-profile'),
-  resumes: document.getElementById('view-resumes'),
-  'interview-sim': document.getElementById('view-interview-sim'),
-  settings: document.getElementById('view-settings'),
+  dashboard:         document.getElementById('view-dashboard'),
+  resume:            document.getElementById('view-resume'),
+  profile:           document.getElementById('view-profile'),
+  applications:      document.getElementById('view-applications'),
+  'voice-screening': document.getElementById('view-voice-screening'),
+  'interview-sim':   document.getElementById('view-interview-sim'),
+  feedback:          document.getElementById('view-feedback'),
+  settings:          document.getElementById('view-settings'),
 };
 
 let currentUser = null;
@@ -90,10 +94,16 @@ collapseSidebarBtn.addEventListener('click', () => {
 mobileMenuBtn.addEventListener('click', toggleMobileMenu);
 sidebarOverlay.addEventListener('click', closeMobileMenu);
 
+function resolveCandidatePage(raw) {
+  if (raw === 'resume-upload') return 'resume';
+  if (raw === 'interview') return 'interview-sim';
+  return pageSections[raw] ? raw : 'dashboard';
+}
+
 function navigateTo(page) {
-  const target = pageSections[page] ? page : 'dashboard';
+  const target = resolveCandidatePage(page);
   Object.entries(pageSections).forEach(([key, el]) => {
-    el.hidden = key !== target;
+    if (el) el.hidden = key !== target;
   });
   navItems.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.page === target);
@@ -103,8 +113,17 @@ function navigateTo(page) {
     history.replaceState(null, '', `#${target}`);
   }
   closeMobileMenu();
+  if (target === 'applications' && window.loadCandidateApplicationsTab) {
+    window.loadCandidateApplicationsTab();
+  }
+  if (target === 'voice-screening' && window.loadCandidateVoiceTab) {
+    window.loadCandidateVoiceTab();
+  }
   if (target === 'interview-sim' && window.loadCandidateInterviewTab) {
     window.loadCandidateInterviewTab();
+  }
+  if (target === 'feedback' && window.loadCandidateFeedbackTab) {
+    window.loadCandidateFeedbackTab();
   }
 }
 
@@ -118,7 +137,7 @@ document.querySelectorAll('[data-nav]').forEach((btn) => {
 
 window.addEventListener('hashchange', () => {
   const hash = window.location.hash.replace('#', '');
-  if (pageSections[hash]) navigateTo(hash);
+  navigateTo(resolveCandidatePage(hash));
 });
 
 ['sidebarLogoutBtn', 'topbarLogoutBtn', 'settingsLogoutBtn'].forEach((id) => {
@@ -359,89 +378,6 @@ async function loadPersonalRecommendations() {
     wrap.innerHTML = `<p style="color:var(--text-muted);margin:0">Personal insights unavailable right now.</p>`;
     console.error('Recommendations error:', err);
   }
-}
-
-/* ---------- My Resumes History ---------- */
-async function loadMyResumes() {
-  const container = document.getElementById('myResumesContainer');
-  const data = await apiFetch('/api/candidate/resumes');
-  const resumes = data.resumes || [];
-  container.innerHTML = '';
-
-  if (!resumes.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.innerHTML = `
-      <h3>No resumes uploaded yet</h3>
-      <p>Upload your PDF or DOCX resume to extract structured details for your profile.</p>
-    `;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = 'Upload Resume';
-    btn.addEventListener('click', () => navigateTo('resume'));
-    empty.appendChild(btn);
-    container.appendChild(empty);
-    return;
-  }
-
-  const wrap = document.createElement('div');
-  wrap.className = 'table-wrap';
-  const table = document.createElement('table');
-  table.innerHTML = `
-    <thead>
-      <tr>
-        <th>File Name</th>
-        <th>Format</th>
-        <th>Status</th>
-        <th>Uploaded</th>
-        <th>Action</th>
-      </tr>
-    </thead>
-  `;
-  const tbody = document.createElement('tbody');
-  resumes.forEach((r) => {
-    const tr = document.createElement('tr');
-    const tdName = document.createElement('td');
-    tdName.textContent = r.file_name;
-
-    const tdType = document.createElement('td');
-    tdType.textContent = (r.file_type || '').toUpperCase();
-
-    const tdStatus = document.createElement('td');
-    const badge = document.createElement('span');
-    badge.className = `badge ${r.upload_status === 'parsed' ? 'badge-ok' : r.upload_status === 'failed' ? 'badge-err' : 'badge-warn'}`;
-    badge.textContent = r.upload_status === 'parsed' ? 'Parsed Successfully' : r.upload_status;
-    tdStatus.appendChild(badge);
-
-    const tdDate = document.createElement('td');
-    tdDate.textContent = formatDateTime(r.parsed_at || r.created_at);
-
-    const tdAct = document.createElement('td');
-    if (r.parsed_data) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn-secondary btn-sm';
-      btn.textContent = 'Review & Edit';
-      btn.addEventListener('click', () => {
-        populateReviewSections(r.parsed_data, null);
-        setProcessingState('parsed');
-        navigateTo('resume');
-      });
-      tdAct.appendChild(btn);
-    } else {
-      const span = document.createElement('span');
-      span.style.color = '#64748b';
-      span.style.fontSize = '13px';
-      span.textContent = r.error_message || 'Unavailable';
-      tdAct.appendChild(span);
-    }
-
-    tr.append(tdName, tdType, tdStatus, tdDate, tdAct);
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  wrap.appendChild(table);
-  container.appendChild(wrap);
 }
 
 /* ---------- Profile Rendering & CRUD ---------- */
@@ -1115,7 +1051,7 @@ parseBtn.addEventListener('click', async () => {
     setProcessingState('parsed');
     setStatus(resumeStatus, 'Parsed successfully. Review and edit your details on the right.');
     populateReviewSections(data.profile_data || {}, data.extraction_summary || null);
-    Promise.all([loadDashboard(), loadMyResumes()]).catch(() => {});
+    loadDashboard().catch(() => {});
   } catch (err) {
     if (err.status === 401) {
       clearToken();
@@ -1124,7 +1060,6 @@ parseBtn.addEventListener('click', async () => {
     }
     setProcessingState('failed');
     setStatus(resumeStatus, err.message || 'Resume parsing failed.', true);
-    loadMyResumes().catch(() => {});
   } finally {
     parseBtn.disabled = false;
   }
@@ -1242,7 +1177,7 @@ document.getElementById('changePasswordForm').addEventListener('submit', async (
   appRoot.hidden = false;
 
   const initialHash = window.location.hash.replace('#', '');
-  navigateTo(pageSections[initialHash] ? initialHash : 'dashboard');
+  navigateTo(resolveCandidatePage(initialHash));
 
-  await Promise.all([loadDashboard(), loadFullProfile(), loadMyResumes()]).catch(() => {});
+  await Promise.all([loadDashboard(), loadFullProfile()]).catch(() => {});
 })();

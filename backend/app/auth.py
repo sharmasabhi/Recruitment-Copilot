@@ -90,6 +90,7 @@ def get_user_by_id(user_id: str) -> dict | None:
                        u.full_name,
                        u.email,
                        u.role,
+                       COALESCE(u.is_active, TRUE) AS is_active,
                        u.created_at,
                        COALESCE(p.profile_completion, 0) AS profile_completion,
                        p.phone,
@@ -158,7 +159,8 @@ def authenticate_user(email: str, password: str) -> dict:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id::text AS id, full_name, email, password_hash, role, created_at
+                SELECT id::text AS id, full_name, email, password_hash, role,
+                       COALESCE(is_active, TRUE) AS is_active, created_at
                 FROM public.users
                 WHERE lower(email) = lower(%s)
                 LIMIT 1
@@ -169,6 +171,19 @@ def authenticate_user(email: str, password: str) -> dict:
 
     if not row or not verify_password(password, row["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    if not row.get("is_active", True):
+        raise HTTPException(status_code=403, detail="This account has been deactivated by an administrator.")
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE public.users SET last_active_at = now() WHERE id = %s::uuid",
+                    (row["id"],),
+                )
+            conn.commit()
+    except Exception:
+        pass
 
     return get_user_by_id(row["id"]) or {
         "id": row["id"],
@@ -214,6 +229,8 @@ def get_current_user(authorization: str = Header(default="")) -> dict:
     user = get_user_by_id(payload["sub"])
     if not user:
         raise HTTPException(status_code=401, detail="User account no longer exists.")
+    if not user.get("is_active", True):
+        raise HTTPException(status_code=403, detail="This account has been deactivated by an administrator.")
     return user
 
 
@@ -227,6 +244,127 @@ def require_admin(current_user: dict = Depends(get_current_user)) -> dict:
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin privileges required.")
     return current_user
+
+
+def require_hr_manager(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") != "hr_manager":
+        raise HTTPException(status_code=403, detail="HR Manager privileges required.")
+    return current_user
+
+
+def require_hr_or_admin(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") not in {"admin", "hr_manager"}:
+        raise HTTPException(status_code=403, detail="HR Manager or Admin privileges required.")
+    return current_user
+
+
+def _ensure_role_check_constraints(cur) -> None:
+    """Upgrade existing role CHECK constraints on public.users and public.profiles to allow hr_manager."""
+    for tbl in ("users", "profiles"):
+        cur.execute(
+            """
+            SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+            FROM pg_constraint c
+            JOIN pg_class t ON t.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = t.relnamespace
+            WHERE n.nspname = 'public'
+              AND t.relname = %s
+              AND c.contype = 'c'
+            """,
+            (tbl,),
+        )
+        for row in cur.fetchall():
+            definition = str(row.get("def") or "")
+            if "role" in definition and "hr_manager" not in definition:
+                conname = row["conname"]
+                cur.execute(f'ALTER TABLE public.{tbl} DROP CONSTRAINT IF EXISTS "{conname}"')
+        cur.execute(
+            f"""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM pg_constraint c
+                    JOIN pg_class t ON t.oid = c.conrelid
+                    JOIN pg_namespace n ON n.oid = t.relnamespace
+                    WHERE n.nspname = 'public'
+                      AND t.relname = '{tbl}'
+                      AND c.contype = 'c'
+                      AND pg_get_constraintdef(c.oid) LIKE '%hr_manager%'
+                ) THEN
+                    ALTER TABLE public.{tbl}
+                    ADD CONSTRAINT {tbl}_role_check
+                    CHECK (role IN ('candidate', 'hr_manager', 'admin'));
+                END IF;
+            END $$;
+            """
+        )
+
+
+def provision_hr_manager() -> dict:
+    """Create or verify the default hr_manager account in public.users and public.profiles."""
+    hr_email = os.getenv("HR_MANAGER_EMAIL", "hr@resume.com").strip().lower() or "hr@resume.com"
+    hr_password = os.getenv("HR_MANAGER_PASSWORD", "hr123456") or "hr123456"
+    hr_full_name = os.getenv("HR_MANAGER_FULL_NAME", "HR Manager").strip() or "HR Manager"
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            _ensure_role_check_constraints(cur)
+            cur.execute(
+                """
+                SELECT id::text AS id, full_name, email, role, created_at
+                FROM public.users
+                WHERE lower(email) = lower(%s)
+                LIMIT 1
+                """,
+                (hr_email,),
+            )
+            existing = cur.fetchone()
+
+            if existing:
+                if existing["role"] != "hr_manager":
+                    cur.execute(
+                        "UPDATE public.users SET role = 'hr_manager' WHERE id = %s::uuid",
+                        (existing["id"],),
+                    )
+                cur.execute(
+                    """
+                    INSERT INTO public.profiles (id, full_name, email, role)
+                    VALUES (%s::uuid, %s, %s, 'hr_manager')
+                    ON CONFLICT (id) DO UPDATE
+                    SET role = 'hr_manager',
+                        email = EXCLUDED.email,
+                        updated_at = now()
+                    """,
+                    (existing["id"], existing["full_name"] or hr_full_name, hr_email),
+                )
+                conn.commit()
+                return {"created": False, "user": get_user_by_id(existing["id"])}
+
+            pw_hash = hash_password(hr_password)
+            cur.execute(
+                """
+                INSERT INTO public.users (full_name, email, password_hash, role)
+                VALUES (%s, %s, %s, 'hr_manager')
+                RETURNING id::text AS id, full_name, email, role, created_at
+                """,
+                (hr_full_name, hr_email, pw_hash),
+            )
+            created_user = cur.fetchone()
+            cur.execute(
+                """
+                INSERT INTO public.profiles (id, full_name, email, role)
+                VALUES (%s::uuid, %s, %s, 'hr_manager')
+                ON CONFLICT (id) DO UPDATE
+                SET role = 'hr_manager',
+                    email = EXCLUDED.email,
+                    updated_at = now()
+                """,
+                (created_user["id"], hr_full_name, hr_email),
+            )
+        conn.commit()
+
+    return {"created": True, "user": get_user_by_id(created_user["id"])}
 
 
 def provision_admin() -> dict:

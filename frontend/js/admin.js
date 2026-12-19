@@ -5,60 +5,41 @@
 const ADMIN_SIDEBAR_KEY = 'rc_admin_sidebar_collapsed';
 
 const PAGE_TITLES = {
-  dashboard:  'Dashboard',
-  matching:   'AI Candidate Matching & Skill Gap',
-  interview:  'AI Interview & Evaluation Engine',
-  ats:        'ATS Candidate Synchronization & Pipeline',
-  candidates: 'Candidates',
-  resumes:    'Resume Screening',
-  settings:   'Settings',
+  dashboard:           'Dashboard',
+  'users-roles':       'Users & Roles',
+  'parser-logs':       'Parser & Pipeline Logs',
+  'feature-flags':     'Voice & Feature Flags',
+  'uat-audit':         'UAT & Satisfaction',
+  'deployment-health': 'Deployment & Health',
+  settings:            'Settings',
 };
 
-const adminApp        = document.getElementById('adminApp');
-const sidebar         = document.getElementById('sidebar');
-const sidebarOverlay  = document.getElementById('sidebarOverlay');
+const adminApp           = document.getElementById('adminApp');
+const sidebar            = document.getElementById('sidebar');
+const sidebarOverlay     = document.getElementById('sidebarOverlay');
 const collapseSidebarBtn = document.getElementById('collapseSidebarBtn');
-const mobileMenuBtn   = document.getElementById('mobileMenuBtn');
-const topbarPageTitle = document.getElementById('topbarPageTitle');
-const adminLogoutBtn  = document.getElementById('adminLogoutBtn');
+const mobileMenuBtn      = document.getElementById('mobileMenuBtn');
+const topbarPageTitle    = document.getElementById('topbarPageTitle');
+const adminLogoutBtn     = document.getElementById('adminLogoutBtn');
 
 const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
 
 const pageSections = {
-  dashboard:  document.getElementById('view-admin-dashboard'),
-  matching:   document.getElementById('view-admin-matching'),
-  interview:  document.getElementById('view-admin-interview'),
-  ats:        document.getElementById('view-admin-ats'),
-  candidates: document.getElementById('view-admin-candidates'),
-  resumes:    document.getElementById('view-admin-resumes'),
-  settings:   document.getElementById('view-admin-settings'),
+  dashboard:           document.getElementById('view-admin-dashboard'),
+  'users-roles':       document.getElementById('view-admin-users-roles'),
+  'parser-logs':       document.getElementById('view-admin-parser-logs'),
+  'feature-flags':     document.getElementById('view-admin-feature-flags'),
+  'uat-audit':         document.getElementById('view-admin-uat-audit'),
+  'deployment-health': document.getElementById('view-admin-deployment-health'),
+  settings:            document.getElementById('view-admin-settings'),
 };
 
-const candidateModal = document.getElementById('candidateModal');
-const modalCloseBtn  = document.getElementById('modalCloseBtn');
-const modalBody      = document.getElementById('modalBody');
-const modalTitle     = document.getElementById('modalTitle');
-
-const skillGapModal         = document.getElementById('skillGapModal');
-const skillGapModalCloseBtn = document.getElementById('skillGapModalCloseBtn');
-const skillGapModalBody     = document.getElementById('skillGapModalBody');
-const skillGapModalTitle    = document.getElementById('skillGapModalTitle');
-
-const deleteConfirmModal  = document.getElementById('deleteConfirmModal');
-const deleteModalTitle    = document.getElementById('deleteModalTitle');
-const deleteModalCloseBtn = document.getElementById('deleteModalCloseBtn');
-const deleteConfirmText   = document.getElementById('deleteConfirmText');
-const deleteErrorMsg      = document.getElementById('deleteErrorMsg');
-const cancelDeleteBtn     = document.getElementById('cancelDeleteBtn');
-const confirmDeleteBtn    = document.getElementById('confirmDeleteBtn');
-
 let currentAdmin = null;
-let searchTimer  = null;
-let latestMatchPayload = null;
-let selectedJdFile = null;
-let allCandidatesCache = [];
-let activeSkillFilter = '';
-let pendingDeleteTarget = null;
+let usersRoleFilter = 'all';
+let parserStatusFilter = 'all';
+let parserTypeFilter = 'all';
+let usersSearchTimer = null;
+const loaded = {};
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -72,11 +53,14 @@ function formatDateTime(iso) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function formatBytes(bytes) {
-  if (!bytes) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function formatUptime(sec) {
+  const s = Math.max(0, Number(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}h ${m}m ${rem}s`;
+  if (m > 0) return `${m}m ${rem}s`;
+  return `${rem}s`;
 }
 
 function getInitials(name, email) {
@@ -88,21 +72,19 @@ function getInitials(name, email) {
 
 function resumeBadge(status) {
   const map = {
-    parsed:     ['badge-ok',    'Parsed'],
-    failed:     ['badge-err',   'Failed'],
-    processing: ['badge-warn',  'Processing'],
-    uploaded:   ['badge-warn',  'Uploaded'],
-    pending:    ['badge-warn',  'Pending'],
+    parsed:     ['badge-ok',   'Parsed'],
+    failed:     ['badge-err',  'Failed'],
+    processing: ['badge-warn', 'Processing'],
+    uploaded:   ['badge-warn', 'Uploaded'],
   };
-  const [cls, label] = map[status] || ['badge-muted', status === 'not_uploaded' ? 'No Resume' : (status || 'No Resume')];
-  return `<span class="badge ${cls}">${label}</span>`;
+  const [cls, label] = map[status] || ['badge-muted', status || 'Unknown'];
+  return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
 }
 
-function profileStatusBadge(completion) {
-  const pctVal = completion || 0;
-  if (pctVal >= 80) return `<span class="badge badge-ok">Completed</span>`;
-  if (pctVal > 10)  return `<span class="badge badge-warn">In Progress</span>`;
-  return `<span class="badge badge-muted">Starter</span>`;
+function roleBadge(role) {
+  if (role === 'admin') return '<span class="badge badge-admin">admin</span>';
+  if (role === 'hr_manager') return '<span class="badge badge-ok">hr_manager</span>';
+  return '<span class="badge badge-muted">candidate</span>';
 }
 
 function escapeHtml(str) {
@@ -110,54 +92,58 @@ function escapeHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function pct(num, den) {
-  if (!den || den === 0) return '—';
-  return `${Math.round((num / den) * 100)}%`;
-}
-
 function setText(id, value) {
   const el = document.getElementById(id);
   if (el) el.textContent = value;
 }
 
+function setMsg(id, text, isError = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = text ? `msg ${isError ? 'msg-error' : 'msg-ok'}` : 'msg';
+}
+
 // ── Sidebar & Navigation ────────────────────────────────────────────────────
 function applySidebarState() {
   const collapsed = localStorage.getItem(ADMIN_SIDEBAR_KEY) === 'true';
-  adminApp.classList.toggle('sidebar-collapsed', collapsed);
+  adminApp?.classList.toggle('sidebar-collapsed', collapsed);
 }
 
-collapseSidebarBtn.addEventListener('click', () => {
-  const next = !adminApp.classList.contains('sidebar-collapsed');
-  adminApp.classList.toggle('sidebar-collapsed', next);
+collapseSidebarBtn?.addEventListener('click', () => {
+  const next = !adminApp?.classList.contains('sidebar-collapsed');
+  adminApp?.classList.toggle('sidebar-collapsed', next);
   localStorage.setItem(ADMIN_SIDEBAR_KEY, String(next));
 });
 
 function closeMobileMenu() {
-  sidebar.classList.remove('mobile-open');
-  sidebarOverlay.classList.remove('open');
+  sidebar?.classList.remove('mobile-open');
+  sidebarOverlay?.classList.remove('open');
 }
 
-mobileMenuBtn.addEventListener('click', () => {
-  const willOpen = !sidebar.classList.contains('mobile-open');
-  sidebar.classList.toggle('mobile-open', willOpen);
-  sidebarOverlay.classList.toggle('open', willOpen);
+mobileMenuBtn?.addEventListener('click', () => {
+  const willOpen = !sidebar?.classList.contains('mobile-open');
+  sidebar?.classList.toggle('mobile-open', willOpen);
+  sidebarOverlay?.classList.toggle('open', willOpen);
 });
 
-sidebarOverlay.addEventListener('click', closeMobileMenu);
+sidebarOverlay?.addEventListener('click', closeMobileMenu);
 
-const loaded = {};
+function resolveAdminPage(page) {
+  return pageSections[page] ? page : 'dashboard';
+}
 
 function navigateTo(page) {
-  const target = pageSections[page] ? page : 'dashboard';
+  const target = resolveAdminPage(page);
   Object.entries(pageSections).forEach(([key, el]) => {
-    el.hidden = key !== target;
+    if (el) el.hidden = key !== target;
   });
 
   navItems.forEach(btn => {
     btn.classList.toggle('active', btn.dataset.page === target);
   });
 
-  topbarPageTitle.textContent = PAGE_TITLES[target] || 'Dashboard';
+  if (topbarPageTitle) topbarPageTitle.textContent = PAGE_TITLES[target] || 'Dashboard';
 
   if (window.location.hash !== `#${target}`) {
     history.replaceState(null, '', `#${target}`);
@@ -172,85 +158,87 @@ navItems.forEach(btn => {
 });
 
 window.addEventListener('hashchange', () => {
-  const page = window.location.hash.replace('#', '');
-  navigateTo(pageSections[page] ? page : 'dashboard');
+  navigateTo(resolveAdminPage(window.location.hash.replace('#', '')));
 });
 
-const goToMatchingBtn = document.getElementById('goToMatchingBtn');
-if (goToMatchingBtn) {
-  goToMatchingBtn.addEventListener('click', () => navigateTo('matching'));
-}
-
 function loadPageData(page) {
-  if (page === 'dashboard' && !loaded.dashboard) {
+  if (page === 'dashboard') {
     loaded.dashboard = true;
     loadOverview();
-  }
-  if (page === 'candidates' && !loaded.candidates) {
-    loaded.candidates = true;
-    loadCandidates(document.getElementById('candidateSearchInput')?.value.trim() || '');
-  }
-  if (page === 'resumes' && !loaded.resumes) {
-    loaded.resumes = true;
-    loadResumes();
-  }
-  if (page === 'interview' && window.loadAdminInterviewTab) {
-    window.loadAdminInterviewTab();
-  }
-  if (page === 'ats' && window.loadAdminAtsTab) {
-    window.loadAdminAtsTab();
+  } else if (page === 'users-roles') {
+    loadUsersRoles();
+  } else if (page === 'parser-logs') {
+    loadParserLogs();
+  } else if (page === 'feature-flags') {
+    loadFeatureFlags();
+  } else if (page === 'uat-audit') {
+    loadUatAudit();
+  } else if (page === 'deployment-health') {
+    loadDeploymentHealth();
   }
 }
 
-// ── OVERVIEW ─────────────────────────────────────────────────────────────────
+// ── 1. SYSTEM OVERVIEW DASHBOARD ─────────────────────────────────────────────
 async function loadOverview() {
   try {
-    const data = await apiFetch('/api/admin/overview');
-    const stats = data.stats || data;
+    const [overview, usersData] = await Promise.all([
+      apiFetch('/api/admin/overview'),
+      apiFetch('/api/admin/users').catch(() => ({ users: [], counts: {} })),
+    ]);
+    const stats = overview.stats || {};
+    const counts = usersData.counts || {};
 
-    setText('statTotalCandidates', stats.total_candidates ?? '0');
-    setText('statParsedResumes', stats.parsed_resumes ?? '0');
-    setText('statTotalResumesSub', `${stats.total_resumes ?? 0} total uploaded`);
-    setText('statAvgMatchScore', stats.avg_match_score !== null && stats.avg_match_score !== undefined ? `${stats.avg_match_score}%` : '—');
-    setText('statActiveJds', String(stats.active_job_descriptions ?? 0));
+    const totalUsers = counts.total ?? stats.total_users ?? 0;
+    const adminsCnt = counts.admin ?? stats.total_admins ?? 0;
+    const hrCnt = counts.hr_manager ?? stats.total_hr_managers ?? 0;
+    const candCnt = counts.candidate ?? stats.total_candidates ?? 0;
 
-    renderRecentCandidates(data.recent_candidates || []);
-    renderRecentResumeTimeline(data.recent_resume_activity || []);
+    setText('statTotalUsers', String(totalUsers));
+    setText('statUsersByRoleSub', `${adminsCnt} Admin · ${hrCnt} HR · ${candCnt} Candidate`);
+
+    const pRate = stats.parser_success_rate ?? 100;
+    setText('statParserSuccessRate', `${Number(pRate).toFixed(1)}%`);
+    setText('statTotalResumesSub', `${stats.parsed_resumes ?? 0} parsed / ${stats.total_resumes ?? 0} total`);
+
+    setText('statActiveFlags', `${stats.active_feature_flags_count ?? 0} / 2`);
+    setText('statVoiceFlagSub', stats.voice_screening_enabled ? 'Voice Screening: Enabled' : 'Voice Screening: Disabled');
+
+    const fbCnt = stats.feedback_responses ?? 0;
+    const satPct = Number(stats.user_satisfaction_pct ?? 0);
+    setText('statUatScore', fbCnt ? `${satPct.toFixed(1)}%` : '—');
+    setText('statUatSub', fbCnt ? (satPct >= 85 ? `PASS ≥85% (${fbCnt} votes)` : `Below 85% (${fbCnt} votes)`) : 'No UAT ratings yet');
+
+    setText('statServiceHealth', stats.service_health_status || 'Healthy');
+    setText('statServiceHealthSub', `Embedding: ${stats.embedding_backend || 'ready'}`);
+
+    renderRecentAccounts(usersData.users || []);
+    renderRecentResumeTimeline(overview.recent_resume_activity || []);
   } catch (err) {
     console.error('Overview load failed:', err);
   }
 }
+document.getElementById('refreshAdminOverviewBtn')?.addEventListener('click', loadOverview);
 
-function renderRecentCandidates(list) {
-  const tbody = document.getElementById('recentCandidatesTbody');
-  if (!list.length) {
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--text-muted)">No candidates registered yet.</td></tr>`;
+function renderRecentAccounts(list) {
+  const tbody = document.getElementById('recentAccountsTbody');
+  if (!tbody) return;
+  const recent = (list || []).slice(0, 8);
+  if (!recent.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--text-muted)">No accounts found.</td></tr>`;
     return;
   }
-  tbody.innerHTML = list.map(c => {
-    const initials = getInitials(c.full_name, c.email);
-    const skillChips = (c.skills || []).slice(0, 3).map(sk => `<span class="chip" style="padding:2px 8px;font-size:11px">${escapeHtml(sk)}</span>`).join('');
-    const extraCount = (c.skills || []).length > 3 ? `<span class="score-pill" style="margin:0">+${c.skills.length - 3}</span>` : '';
+  tbody.innerHTML = recent.map(u => {
+    const active = u.is_active !== false;
+    const displayName = u.name || u.full_name || '—';
+    const createdStr = formatDate(u.created_at);
+    const activeStr = formatDate(u.last_active || u.created_at);
     return `
       <tr>
-        <td>
-          <div style="display:flex;align-items:center;gap:10px">
-            <div class="avatar" style="width:32px;height:32px;font-size:11.5px">${escapeHtml(initials)}</div>
-            <div>
-              <strong>${escapeHtml(c.full_name || '—')}</strong>
-              <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(c.email)}</div>
-            </div>
-          </div>
-        </td>
-        <td>
-          <div class="chip-group" style="margin:0;gap:4px">
-            ${skillChips || `<span style="color:var(--text-muted);font-size:12px">—</span>`}${extraCount}
-          </div>
-        </td>
-        <td>${resumeBadge(c.resume_status)}</td>
-        <td style="text-align:right">
-          <button type="button" class="btn btn-sm btn-secondary" onclick="openCandidateModal('${escapeHtml(c.id)}')">Inspect Profile</button>
-        </td>
+        <td><strong>${escapeHtml(displayName)}</strong></td>
+        <td style="font-size:13px;color:var(--text-muted)">${escapeHtml(u.email)}</td>
+        <td>${roleBadge(u.role)}</td>
+        <td><span class="badge ${active ? 'badge-ok' : 'badge-err'}">${active ? 'Active' : 'Inactive'}</span></td>
+        <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${escapeHtml(createdStr)} · ${escapeHtml(activeStr)}</td>
       </tr>
     `;
   }).join('');
@@ -260,7 +248,7 @@ function renderRecentResumeTimeline(list) {
   const container = document.getElementById('recentResumesTimeline');
   if (!container) return;
   if (!list.length) {
-    container.innerHTML = `<div class="empty-state" style="padding:24px"><p style="margin:0">No resume activity yet.</p></div>`;
+    container.innerHTML = `<div class="empty-state" style="padding:24px"><p style="margin:0">No parser activity recorded yet.</p></div>`;
     return;
   }
   container.innerHTML = list.map(r => `
@@ -277,851 +265,459 @@ function renderRecentResumeTimeline(list) {
   `).join('');
 }
 
-// ── CANDIDATES DIRECTORY & SKILL FILTER PILLS ────────────────────────────────
-function renderCandidateDirectory(list) {
-  const tbody = document.getElementById('candidatesTbody');
-  const countEl = document.getElementById('candidateCount');
-  const filtered = activeSkillFilter
-    ? list.filter(c => (c.skills || []).some(s => s.toLowerCase() === activeSkillFilter.toLowerCase()))
-    : list;
+// ── 2. USERS & ROLES ─────────────────────────────────────────────────────────
+let pendingDeleteUser = null;
+const deleteUserModal       = document.getElementById('deleteUserModal');
+const deleteUserCloseBtn    = document.getElementById('deleteUserCloseBtn');
+const deleteUserConfirmText = document.getElementById('deleteUserConfirmText');
+const deleteUserErrorMsg    = document.getElementById('deleteUserErrorMsg');
+const cancelDeleteUserBtn   = document.getElementById('cancelDeleteUserBtn');
+const confirmDeleteUserBtn  = document.getElementById('confirmDeleteUserBtn');
 
-  if (countEl) countEl.textContent = `${filtered.length} candidate${filtered.length !== 1 ? 's' : ''}`;
-
-  if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--text-muted)">No candidates match the current filter.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = filtered.map(c => {
-    const initials = getInitials(c.full_name, c.email);
-    const skillChips = (c.skills || []).slice(0, 4).map(s => `<span class="chip" style="padding:2px 8px;font-size:11px">${escapeHtml(s)}</span>`).join('');
-    const more = (c.skills || []).length > 4 ? `<span class="score-pill" style="margin:0">+${c.skills.length - 4}</span>` : '';
-    return `
-      <tr data-candidate-id="${escapeHtml(c.id)}">
-        <td>
-          <div style="display:flex;align-items:center;gap:10px">
-            <div class="avatar" style="width:34px;height:34px;font-size:12px">${escapeHtml(initials)}</div>
-            <div>
-              <strong>${escapeHtml(c.full_name || '—')}</strong>
-              <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(c.email)}</div>
-            </div>
-          </div>
-        </td>
-        <td><div class="chip-group" style="margin:0;gap:4px">${skillChips || `<span style="color:var(--text-muted);font-size:12px">—</span>`}${more}</div></td>
-        <td>${resumeBadge(c.resume_status)}</td>
-        <td>${profileStatusBadge(c.profile_completion)}</td>
-        <td style="color:var(--text-muted);font-size:12.5px">${formatDate(c.created_at)}</td>
-        <td style="text-align:right">
-          <div class="action-group">
-            <button type="button" class="btn btn-sm btn-secondary" onclick="openCandidateModal('${escapeHtml(c.id)}')">Inspect Profile</button>
-            <button type="button" class="btn-delete" data-delete-id="${escapeHtml(c.id)}" data-delete-name="${escapeHtml(c.full_name || 'Candidate')}" data-delete-email="${escapeHtml(c.email || '')}">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-              Delete
-            </button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join('');
+function closeDeleteUserModal() {
+  if (deleteUserModal) deleteUserModal.hidden = true;
+  pendingDeleteUser = null;
 }
 
-function renderCandidateSkillFilterPills(list) {
-  const wrap = document.getElementById('candidateSkillFilters');
-  if (!wrap) return;
-  const counts = {};
-  list.forEach(c => {
-    (c.skills || []).forEach(sk => {
-      counts[sk] = (counts[sk] || 0) + 1;
-    });
-  });
-  const topSkills = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([sk]) => sk);
-  if (!topSkills.length) {
-    wrap.innerHTML = '';
-    return;
-  }
-  const pills = [`<button type="button" class="filter-pill ${activeSkillFilter === '' ? 'active' : ''}" data-skill="">All Skills</button>`]
-    .concat(topSkills.map(sk => `<button type="button" class="filter-pill ${activeSkillFilter === sk ? 'active' : ''}" data-skill="${escapeHtml(sk)}">${escapeHtml(sk)}</button>`));
-  wrap.innerHTML = pills.join('');
-  wrap.querySelectorAll('.filter-pill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      activeSkillFilter = btn.dataset.skill || '';
-      renderCandidateSkillFilterPills(allCandidatesCache);
-      renderCandidateDirectory(allCandidatesCache);
-    });
-  });
-}
+deleteUserCloseBtn?.addEventListener('click', closeDeleteUserModal);
+cancelDeleteUserBtn?.addEventListener('click', closeDeleteUserModal);
+deleteUserModal?.addEventListener('click', (e) => {
+  if (e.target === deleteUserModal) closeDeleteUserModal();
+});
 
-async function loadCandidates(query) {
-  const tbody = document.getElementById('candidatesTbody');
+confirmDeleteUserBtn?.addEventListener('click', async () => {
+  if (!pendingDeleteUser) return;
+  confirmDeleteUserBtn.disabled = true;
+  confirmDeleteUserBtn.textContent = 'Deleting…';
+  if (deleteUserErrorMsg) { deleteUserErrorMsg.textContent = ''; deleteUserErrorMsg.hidden = true; }
+  try {
+    await apiFetch(`/api/admin/users/${encodeURIComponent(pendingDeleteUser.id)}`, { method: 'DELETE' });
+    setMsg('usersStatusMsg', `Deleted account "${pendingDeleteUser.email}".`);
+    closeDeleteUserModal();
+    loadOverview();
+    loadUsersRoles();
+  } catch (err) {
+    if (deleteUserErrorMsg) {
+      deleteUserErrorMsg.textContent = err.message || 'Delete failed.';
+      deleteUserErrorMsg.hidden = false;
+    }
+    confirmDeleteUserBtn.disabled = false;
+    confirmDeleteUserBtn.textContent = 'Delete Account';
+  }
+});
+
+async function loadUsersRoles() {
+  const tbody = document.getElementById('usersTableTbody');
+  if (!tbody) return;
   tbody.innerHTML = `<tr><td colspan="6"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
-
+  const q = (document.getElementById('usersSearchInput')?.value || '').trim();
+  const roleSelectVal = document.getElementById('usersRoleSelect')?.value || usersRoleFilter || 'all';
+  usersRoleFilter = roleSelectVal;
   try {
-    const qs = query ? `?q=${encodeURIComponent(query)}` : '';
-    const data = await apiFetch(`/api/admin/candidates${qs}`);
-    allCandidatesCache = Array.isArray(data) ? data : (data.candidates || []);
-    renderCandidateSkillFilterPills(allCandidatesCache);
-    renderCandidateDirectory(allCandidatesCache);
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger)">Failed to load candidates.</td></tr>`;
-    console.error(err);
-  }
-}
-
-document.getElementById('candidateSearchInput')?.addEventListener('input', (e) => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => loadCandidates(e.target.value.trim()), 300);
-});
-
-// ── CANDIDATE DETAIL MODAL (RELEVANT-ONLY SECTIONS) ──────────────────────────
-async function openCandidateModal(candidateId) {
-  candidateModal.hidden = false;
-  modalTitle.textContent = 'Candidate Profile';
-  modalBody.innerHTML = `<div class="skeleton" style="height:80px;margin-bottom:14px"></div><div class="skeleton" style="height:140px"></div>`;
-
-  try {
-    const d = await apiFetch(`/api/admin/candidates/${candidateId}`);
-    renderCandidateModal(d);
-  } catch (err) {
-    modalBody.innerHTML = `<p style="color:var(--danger);text-align:center;padding:32px">Failed to load candidate: ${escapeHtml(err.message)}</p>`;
-  }
-}
-window.openCandidateModal = openCandidateModal;
-
-window.openCandidateProfileByIdOrEmail = async function openCandidateProfileByIdOrEmail(candidateId, email, name = 'Candidate') {
-  if (candidateId) {
-    return openCandidateModal(candidateId);
-  }
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const cachedMatch = allCandidatesCache.find(c => cleanEmail && String(c.email || '').toLowerCase() === cleanEmail);
-  if (cachedMatch?.id) {
-    return openCandidateModal(cachedMatch.id);
-  }
-  if (cleanEmail) {
-    try {
-      const resp = await apiFetch(`/api/admin/candidates?q=${encodeURIComponent(cleanEmail)}`);
-      const match = (resp.candidates || []).find(c => String(c.email || '').toLowerCase() === cleanEmail);
-      if (match?.id) {
-        return openCandidateModal(match.id);
-      }
-    } catch {
-      // Fall through to helpful notice
-    }
-  }
-  candidateModal.hidden = false;
-  modalTitle.textContent = `${name} · Preview Profile`;
-  modalBody.innerHTML = `<div class="empty-state" style="padding:28px"><p style="margin:0;color:#475569">No registered candidate profile exists for <strong>${escapeHtml(cleanEmail || name)}</strong> (simulator preview entry).</p></div>`;
-};
-
-function renderCandidateModal(d) {
-  const p = d.profile || d;
-  const full_name = d.full_name || p.full_name || '';
-  const email     = d.email     || p.email     || '';
-  const created_at = d.created_at || p.created_at;
-  const initials = getInitials(full_name, email);
-
-  const skillsList = d.skills || [];
-  const eduList    = d.education || [];
-  const expList    = d.work_experience || d.experience || [];
-  const projList   = d.projects || [];
-  const certList   = d.certifications || [];
-  const resumeList = d.resume_history || d.resumes || [];
-  const summary    = (p.summary || d.summary || '').trim();
-  const expYears   = Number(d.experience_years || 0);
-
-  const infoItems = [];
-  if (p.phone) infoItems.push(`<div class="detail-info-item"><span>Phone</span><strong>${escapeHtml(p.phone)}</strong></div>`);
-  if (p.location) infoItems.push(`<div class="detail-info-item"><span>Location</span><strong>${escapeHtml(p.location)}</strong></div>`);
-  if (expYears > 0) infoItems.push(`<div class="detail-info-item"><span>Experience</span><strong class="mono">${escapeHtml(String(expYears))} yrs</strong></div>`);
-  if (p.linkedin_url) infoItems.push(`<div class="detail-info-item"><span>LinkedIn</span><strong><a href="${escapeHtml(p.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(p.linkedin_url)}</a></strong></div>`);
-  if (p.github_url) infoItems.push(`<div class="detail-info-item"><span>GitHub</span><strong><a href="${escapeHtml(p.github_url)}" target="_blank" rel="noopener">${escapeHtml(p.github_url)}</a></strong></div>`);
-  if (p.portfolio_url) infoItems.push(`<div class="detail-info-item"><span>Portfolio</span><strong><a href="${escapeHtml(p.portfolio_url)}" target="_blank" rel="noopener">${escapeHtml(p.portfolio_url)}</a></strong></div>`);
-  if (created_at) infoItems.push(`<div class="detail-info-item"><span>Registered</span><strong>${formatDate(created_at)}</strong></div>`);
-
-  const sections = [];
-
-  if (summary) {
-    sections.push(`
-      <div class="card" style="margin-top:14px">
-        <div class="card-head"><h3>Professional Summary</h3></div>
-        <p style="font-size:13.5px;color:var(--text-secondary);margin:0;white-space:pre-line">${escapeHtml(summary)}</p>
-      </div>
-    `);
-  }
-
-  if (skillsList.length) {
-    sections.push(`
-      <div class="card" style="margin-top:14px">
-        <div class="card-head"><h3>Skills (${skillsList.length})</h3></div>
-        <div class="chip-group">${skillsList.map(s => `<span class="chip">${escapeHtml(s.skill_name || s.name || s)}</span>`).join('')}</div>
-      </div>
-    `);
-  }
-
-  if (expList.length) {
-    const expHtml = expList.map(e => {
-      const dur = [e.start_date, e.end_date].filter(Boolean).join(' – ') || e.duration || '';
-      return `
-        <div class="entry-card">
-          <strong>${escapeHtml(e.job_title || 'Role')}</strong>
-          ${(e.company || dur) ? `<div class="entry-sub">${escapeHtml(e.company || '')}${e.company && dur ? ' · ' : ''}${escapeHtml(dur)}</div>` : ''}
-          ${e.description ? `<div class="entry-desc">${escapeHtml(e.description)}</div>` : ''}
-        </div>`;
-    }).join('');
-    sections.push(`<div class="card"><div class="card-head"><h3>Work Experience (${expList.length})</h3></div><div class="entries-list">${expHtml}</div></div>`);
-  }
-
-  if (eduList.length) {
-    const eduHtml = eduList.map(e => {
-      const sub = [e.institution, e.field_of_study, e.graduation_year ? String(e.graduation_year) : ''].filter(Boolean).join(' · ');
-      return `
-        <div class="entry-card">
-          <strong>${escapeHtml(e.degree || 'Education')}</strong>
-          ${sub ? `<div class="entry-sub">${escapeHtml(sub)}</div>` : ''}
-          ${e.grade ? `<div class="entry-sub">${escapeHtml(e.grade)}</div>` : ''}
-        </div>`;
-    }).join('');
-    sections.push(`<div class="card"><div class="card-head"><h3>Education (${eduList.length})</h3></div><div class="entries-list">${eduHtml}</div></div>`);
-  }
-
-  if (projList.length) {
-    const projHtml = projList.map(pr => `
-      <div class="entry-card">
-        <strong>${escapeHtml(pr.project_name || pr.name || 'Project')}</strong>
-        ${pr.technologies ? `<div class="entry-sub">${escapeHtml(pr.technologies)}</div>` : ''}
-        ${pr.description ? `<div class="entry-desc">${escapeHtml(pr.description)}</div>` : ''}
-        ${(pr.project_url || pr.url) ? `<a href="${escapeHtml(pr.project_url || pr.url)}" target="_blank" rel="noopener" style="font-size:13px">View →</a>` : ''}
-      </div>`).join('');
-    sections.push(`<div class="card"><div class="card-head"><h3>Projects (${projList.length})</h3></div><div class="entries-list">${projHtml}</div></div>`);
-  }
-
-  if (certList.length) {
-    const certHtml = certList.map(c => {
-      const sub = [c.issuing_organization, c.issue_date].filter(Boolean).join(' · ');
-      return `
-        <div class="entry-card">
-          <strong>${escapeHtml(c.certification_name || c.name || 'Certification')}</strong>
-          ${sub ? `<div class="entry-sub">${escapeHtml(sub)}</div>` : ''}
-        </div>`;
-    }).join('');
-    sections.push(`<div class="card"><div class="card-head"><h3>Certifications (${certList.length})</h3></div><div class="entries-list">${certHtml}</div></div>`);
-  }
-
-  if (resumeList.length) {
-    const resumeRows = resumeList.map(r => `
-      <tr>
-        <td style="font-size:13px">${escapeHtml(r.file_name || '—')}</td>
-        <td style="font-size:12.5px;color:var(--text-muted)">${formatDateTime(r.created_at)}</td>
-        <td>${resumeBadge(r.upload_status)}</td>
-      </tr>`).join('');
-    sections.push(`
-      <div class="card">
-        <div class="card-head"><h3>Resume History (${resumeList.length})</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>File</th><th>Uploaded</th><th>Status</th></tr></thead>
-            <tbody>${resumeRows}</tbody>
-          </table>
-        </div>
-      </div>
-    `);
-  }
-
-  const gapReport = d.skill_gap_report;
-  if (gapReport) {
-    const matched = gapReport['Matched Skills'] || [];
-    const missing = gapReport['Missing Skills'] || [];
-    const recs    = gapReport['Recommendations'] || {};
-    sections.unshift(`
-      <div class="card" style="margin-top:14px;border-color:#C7D2FE;background:#FAFBFF">
-        <div class="card-head">
-          <h3>Skill Gap Report · ${escapeHtml(gapReport['Job Role'] || 'Active JD')}</h3>
-          <span class="badge mono ${Number(gapReport['Match Score']) >= 85 ? 'badge-ok' : 'badge-admin'}">${escapeHtml(String(gapReport['Match Score'] ?? 0))}% Match</span>
-        </div>
-        ${matched.length ? `<div style="margin-bottom:10px"><div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:4px">Matched Skills</div><div class="chip-group">${matched.map(s => `<span class="chip chip-match">${escapeHtml(s)}</span>`).join('')}</div></div>` : ''}
-        ${missing.length ? `<div style="margin-bottom:10px"><div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:4px">Missing Skills</div><div class="chip-group">${missing.map(s => `<span class="chip chip-miss">${escapeHtml(s)}</span>`).join('')}</div></div>` : ''}
-        ${Object.keys(recs).length ? `<div><div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px">AI Learning Recommendations</div>${Object.entries(recs).map(([sk, rec]) => `<div class="rec-item"><span class="rec-skill">${escapeHtml(sk)}</span><span class="rec-course">${escapeHtml(rec)}</span></div>`).join('')}</div>` : ''}
-      </div>
-    `);
-  }
-
-  if (!sections.length) {
-    sections.push(`<div class="card" style="margin-top:14px"><p style="color:var(--text-muted);font-size:14px;margin:0">No resume or profile details have been submitted by this candidate yet.</p></div>`);
-  }
-
-  const completion = p.profile_completion || d.profile_completion || 0;
-  const candId = p.id || d.id || '';
-  modalTitle.textContent = full_name || 'Candidate Profile';
-  modalBody.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap">
-      <div style="display:flex;align-items:center;gap:16px">
-        <div class="avatar" style="width:52px;height:52px;font-size:17px">${escapeHtml(initials)}</div>
-        <div>
-          <div style="font-size:17px;font-weight:700;color:var(--text)">${escapeHtml(full_name || '—')}</div>
-          <div style="font-size:13.5px;color:var(--text-muted)">${escapeHtml(email)}</div>
-          <div style="margin-top:5px">${profileStatusBadge(completion)}</div>
-        </div>
-      </div>
-      ${candId ? `<button type="button" class="btn-delete" id="modalDeleteCandidateBtn" data-delete-id="${escapeHtml(candId)}" data-delete-name="${escapeHtml(full_name || 'Candidate')}" data-delete-email="${escapeHtml(email)}">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-        Delete Candidate
-      </button>` : ''}
-    </div>
-    ${infoItems.length ? `<div class="detail-info-grid">${infoItems.join('')}</div>` : ''}
-    ${sections.join('')}
-  `;
-}
-
-// ── SHARED DELETE CONFIRMATION & CANDIDATE SYNC ────────────────────────────
-function syncDeletedCandidateFromCaches(deletedId) {
-  if (deletedId) {
-    allCandidatesCache = allCandidatesCache.filter(c => String(c.id) !== String(deletedId));
-    renderCandidateSkillFilterPills(allCandidatesCache);
-    renderCandidateDirectory(allCandidatesCache);
-    if (candidateModal && !candidateModal.hidden) candidateModal.hidden = true;
-  }
-  loaded.dashboard = false;
-  loaded.candidates = false;
-  loaded.resumes = false;
-  loadOverview();
-  const candView = document.getElementById('view-admin-candidates');
-  if (candView && !candView.hidden && typeof loadCandidates === 'function') {
-    loadCandidates();
-  }
-}
-window.syncDeletedCandidateFromCaches = syncDeletedCandidateFromCaches;
-
-function openAdminDeleteModal({ title, message, confirmLabel, onConfirm, onCancel }) {
-  if (!deleteConfirmModal) return;
-  pendingDeleteTarget = {
-    confirmLabel: confirmLabel || 'Delete',
-    onConfirm,
-    onCancel,
-  };
-  if (deleteModalTitle) deleteModalTitle.textContent = title || 'Confirm Delete';
-  if (deleteConfirmText) deleteConfirmText.textContent = message || 'Are you sure? This action cannot be undone.';
-  if (deleteErrorMsg) {
-    deleteErrorMsg.textContent = '';
-    deleteErrorMsg.hidden = true;
-  }
-  confirmDeleteBtn.disabled = false;
-  confirmDeleteBtn.textContent = pendingDeleteTarget.confirmLabel;
-  deleteConfirmModal.hidden = false;
-}
-window.openAdminDeleteModal = openAdminDeleteModal;
-
-function openDeleteCandidateModal(id, name, email) {
-  if (!id) return;
-  const displayName = name || 'this candidate';
-  const label = email ? `${displayName} (${email})` : displayName;
-  openAdminDeleteModal({
-    title: 'Delete Candidate',
-    message: `Are you sure you want to permanently delete ${label} and all their resume records? This action cannot be undone.`,
-    confirmLabel: 'Delete Candidate',
-    onConfirm: async () => {
-      await apiFetch(`/api/admin/candidates/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const row = document.querySelector(`#candidatesTbody tr[data-candidate-id="${CSS.escape(id)}"]`);
-      if (row) {
-        row.style.transition = 'opacity 0.18s ease';
-        row.style.opacity = '0';
-      }
-      setTimeout(() => {
-        syncDeletedCandidateFromCaches(id);
-      }, row ? 160 : 0);
-    },
-  });
-}
-
-function closeDeleteModal(cancelled = false) {
-  const cb = cancelled && pendingDeleteTarget ? pendingDeleteTarget.onCancel : null;
-  if (deleteConfirmModal) deleteConfirmModal.hidden = true;
-  pendingDeleteTarget = null;
-  if (typeof cb === 'function') cb();
-}
-
-document.addEventListener('click', (e) => {
-  const delBtn = e.target.closest('button[data-delete-id]');
-  if (!delBtn) return;
-  openDeleteCandidateModal(
-    delBtn.dataset.deleteId,
-    delBtn.dataset.deleteName,
-    delBtn.dataset.deleteEmail,
-  );
-});
-
-deleteModalCloseBtn?.addEventListener('click', () => closeDeleteModal(true));
-cancelDeleteBtn?.addEventListener('click', () => closeDeleteModal(true));
-deleteConfirmModal?.addEventListener('click', (e) => {
-  if (e.target === deleteConfirmModal) closeDeleteModal(true);
-});
-
-confirmDeleteBtn?.addEventListener('click', async () => {
-  if (!pendingDeleteTarget || typeof pendingDeleteTarget.onConfirm !== 'function') return;
-  const { confirmLabel, onConfirm } = pendingDeleteTarget;
-  confirmDeleteBtn.disabled = true;
-  confirmDeleteBtn.textContent = 'Deleting…';
-  if (deleteErrorMsg) {
-    deleteErrorMsg.textContent = '';
-    deleteErrorMsg.hidden = true;
-  }
-
-  try {
-    await onConfirm();
-    closeDeleteModal(false);
-  } catch (err) {
-    if (deleteErrorMsg) {
-      deleteErrorMsg.textContent = err.message || 'Delete failed.';
-      deleteErrorMsg.hidden = false;
-    }
-    confirmDeleteBtn.disabled = false;
-    confirmDeleteBtn.textContent = confirmLabel;
-  }
-});
-
-// Modal & Drawer Close Handlers
-modalCloseBtn.addEventListener('click', () => { candidateModal.hidden = true; });
-candidateModal.addEventListener('click', (e) => { if (e.target === candidateModal) candidateModal.hidden = true; });
-if (skillGapModalCloseBtn) {
-  skillGapModalCloseBtn.addEventListener('click', () => { skillGapModal.hidden = true; });
-  skillGapModal.addEventListener('click', (e) => { if (e.target === skillGapModal) skillGapModal.hidden = true; });
-}
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (deleteConfirmModal && !deleteConfirmModal.hidden) { closeDeleteModal(true); return; }
-    if (!candidateModal.hidden) candidateModal.hidden = true;
-    if (skillGapModal && !skillGapModal.hidden) skillGapModal.hidden = true;
-  }
-});
-
-window.openCandidateModal = openCandidateModal;
-
-// ── AI MATCHING & SKILL GAP ENGINE (ADMIN ONLY) ─────────────────────────────
-const SAMPLE_JD_TEXT = `Job Title: Data Scientist
-Experience: 2+ years of experience in Machine Learning and Python development
-Education: Bachelor's or Master's degree in Computer Science, Data Science, or related field
-
-Required Skills:
-Python, SQL, Machine Learning, AWS, TensorFlow, Docker, Scikit-learn, Pandas
-
-Preferred Skills:
-PyTorch, FastAPI, Kubernetes`;
-
-function setMatchingStatus(msg, isError = false) {
-  const el = document.getElementById('matchingStatusMsg');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.className = msg ? `msg ${isError ? 'msg-error' : 'msg-ok'}` : 'msg';
-}
-
-function handleSelectedJdFile(file) {
-  if (!file) {
-    selectedJdFile = null;
-    const chip = document.getElementById('jdFileChip');
-    if (chip) chip.hidden = true;
-    const input = document.getElementById('jdFileInput');
-    if (input) input.value = '';
-    return;
-  }
-  const lower = file.name.toLowerCase();
-  if (!['.pdf', '.docx', '.txt', '.md'].some(ext => lower.endsWith(ext))) {
-    setMatchingStatus('Unsupported JD file format. Use PDF, DOCX, TXT, or MD.', true);
-    return;
-  }
-  selectedJdFile = file;
-  const ext = lower.split('.').pop().toUpperCase();
-  setText('jdFileExt', ext);
-  setText('jdFileName', file.name);
-  setText('jdFileSize', formatBytes(file.size));
-  const chip = document.getElementById('jdFileChip');
-  if (chip) chip.hidden = false;
-  setMatchingStatus(`Attached "${file.name}". Click "Parse JD" or "Match & Rank Candidates".`);
-}
-
-const jdDropZone = document.getElementById('jdDropZone');
-const jdFileInput = document.getElementById('jdFileInput');
-
-jdFileInput?.addEventListener('change', (e) => {
-  if (e.target.files?.[0]) handleSelectedJdFile(e.target.files[0]);
-});
-jdDropZone?.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  jdDropZone.classList.add('dragover');
-});
-jdDropZone?.addEventListener('dragleave', () => {
-  jdDropZone.classList.remove('dragover');
-});
-jdDropZone?.addEventListener('drop', (e) => {
-  e.preventDefault();
-  jdDropZone.classList.remove('dragover');
-  if (e.dataTransfer?.files?.[0]) handleSelectedJdFile(e.dataTransfer.files[0]);
-});
-document.getElementById('jdFileRemoveBtn')?.addEventListener('click', () => handleSelectedJdFile(null));
-
-function tierBadge(tier, score) {
-  const s = Number(score) || 0;
-  if (s >= 85) return `<span class="badge badge-ok">${escapeHtml(tier || 'Strong Match')}</span>`;
-  if (s >= 65) return `<span class="badge badge-admin">${escapeHtml(tier || 'Good Match')}</span>`;
-  if (s >= 40) return `<span class="badge badge-warn">${escapeHtml(tier || 'Partial Match')}</span>`;
-  return `<span class="badge badge-muted">${escapeHtml(tier || 'Low Match')}</span>`;
-}
-
-function renderParsedJd(job) {
-  if (!job) return;
-  const contentEl = document.getElementById('parsedJdContent');
-  if (contentEl) contentEl.hidden = false;
-
-  const badge = document.getElementById('parsedJdRoleBadge');
-  if (badge) {
-    badge.textContent = job.job_role || 'Parsed';
-  }
-  setText('parsedJdRole', job.job_role || 'Target Role');
-  setText(
-    'parsedJdExp',
-    job.min_experience_years
-      ? `EXPERIENCE: ${job.min_experience_years}+ YEARS`
-      : 'EXPERIENCE: UNSPECIFIED (WEIGHTS REDISTRIBUTED)'
-  );
-  setText(
-    'parsedJdEdu',
-    (job.education_requirements || []).length
-      ? `Education: ${job.education_requirements.join(', ')}`
-      : 'Education: Unspecified'
-  );
-
-  const reqEl = document.getElementById('parsedJdSkills');
-  const reqSkills = job.required_skills || [];
-  reqEl.innerHTML = reqSkills.length
-    ? reqSkills.map(s => `<span class="parsed-skill-tag">${escapeHtml(s)}</span>`).join('')
-    : `<span style="color:var(--text-muted);font-size:12.5px">No required skills detected.</span>`;
-
-  const prefWrap = document.getElementById('parsedJdPreferredWrap');
-  const prefEl = document.getElementById('parsedJdPreferred');
-  const prefSkills = job.preferred_skills || [];
-  if (prefSkills.length) {
-    prefWrap.hidden = false;
-    prefEl.innerHTML = prefSkills.map(s => `<span class="parsed-skill-tag">${escapeHtml(s)}</span>`).join('');
-  } else {
-    prefWrap.hidden = true;
-    prefEl.innerHTML = '';
-  }
-}
-
-async function parseCurrentJd() {
-  const roleVal = (document.getElementById('jdRoleInput')?.value || '').trim();
-  const textVal = (document.getElementById('jdTextInput')?.value || '').trim();
-  const file = selectedJdFile || jdFileInput?.files?.[0] || null;
-
-  if (!textVal && !file) {
-    setMatchingStatus('Please paste a Job Description or upload a JD file first.', true);
-    return null;
-  }
-
-  setMatchingStatus('Parsing Job Description and normalizing skills…');
-  let resp;
-  if (file) {
-    const fd = new FormData();
-    fd.append('file', file);
-    if (textVal) fd.append('jd_text', textVal);
-    if (roleVal) fd.append('job_role', roleVal);
-    resp = await apiFetch('/parse-jd', { method: 'POST', body: fd });
-  } else {
-    resp = await apiFetch('/parse-jd', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jd_text: textVal, job_role: roleVal }),
-    });
-  }
-
-  if (resp?.job) {
-    renderParsedJd(resp.job);
-    if (resp.job.raw_text && !textVal && document.getElementById('jdTextInput')) {
-      document.getElementById('jdTextInput').value = resp.job.raw_text;
-    }
-    setMatchingStatus(`Parsed JD for "${resp.job.job_role}" (${(resp.job.required_skills || []).length} normalized skills).`);
-    loaded.dashboard = false;
-    return resp.job;
-  }
-  return null;
-}
-
-function rankMedalHtml(rank) {
-  const cls = rank === 1 ? 'rank-medal-1' : (rank === 2 ? 'rank-medal-2' : (rank === 3 ? 'rank-medal-3' : ''));
-  return `<span class="rank-medal mono ${cls}">#${rank}</span>`;
-}
-
-function renderMatchingResults(data) {
-  const rawList = Array.isArray(data?.ranked_candidates) ? [...data.ranked_candidates] : [];
-  rawList.sort((a, b) => {
-    const sa = Number(a.overall_score ?? a.matching_score ?? a['Match Score'] ?? 0);
-    const sb = Number(b.overall_score ?? b.matching_score ?? b['Match Score'] ?? 0);
-    return sb - sa;
-  });
-  const list = rawList.slice(0, 10);
-  const topCount = list.length;
-  const topAvg = topCount
-    ? (list.reduce((sum, item) => sum + Number(item.overall_score ?? item.matching_score ?? item['Match Score'] ?? 0), 0) / topCount).toFixed(1)
-    : '0.0';
-  const topStrong = list.filter(item => {
-    const scoreVal = Number(item.overall_score ?? item.matching_score ?? item['Match Score'] ?? 0);
-    return (item.fit_label || '') === 'Strong Fit' || scoreVal >= 80;
-  }).length;
-
-  latestMatchPayload = {
-    ...data,
-    total_candidates: topCount,
-    strong_matches: topStrong,
-    average_score: Number(topAvg),
-    ranked_candidates: list,
-    skill_gap_reports: list.map(item => item.skill_gap_report).filter(Boolean),
-  };
-
-  const panel = document.getElementById('matchingResultsPanel');
-  if (!panel) return;
-  panel.hidden = false;
-
-  setText('embeddingEngineBadge', `Engine: ${data.embedding_backend || 'semantic'}`);
-  setText('matchTotalCandidates', String(topCount));
-  setText('matchCoverage', `${topCount ? (data.coverage_percent ?? 100) : 0}%`);
-  setText('matchStrongCount', String(topStrong));
-  setText('matchAvgScore', `${topAvg}%`);
-
-  const body = document.getElementById('matchingLeaderboardBody');
-  if (!list.length) {
-    body.innerHTML = `<div style="text-align:center;padding:28px;color:var(--text-muted)">No registered candidates found in the database.</div>`;
-    return;
-  }
-
-  body.innerHTML = list.map((c, idx) => {
-    const rank = idx + 1;
-    const numScore = Number(c.overall_score ?? c.matching_score ?? c['Match Score'] ?? 0);
-    const score = numScore.toFixed(1);
-    const fitLabel = c.fit_label || (numScore >= 80 ? 'Strong Fit' : (numScore >= 60 ? 'Moderate Fit' : 'Low Fit'));
-    const fitCls = numScore >= 80 ? 'fit-strong' : (numScore >= 60 ? 'fit-moderate' : 'fit-low');
-    const candName = c.name || c.candidate_name || c.Candidate || '—';
-    const candEmail = c.email || c.candidate_email || '';
-    const expYrs = Number(c.years_of_experience ?? c.experience_years_estimated ?? 0);
-
-    const semVal = Number(c.semantic_score ?? 0).toFixed(1);
-    const skillVal = Number(c.skill_score ?? 0).toFixed(1);
-    const expVal = Math.round(Number(c.experience_score ?? 0));
-    const eduVal = Math.round(Number(c.education_score ?? 0));
-
-    const matched = c.matched_skills || c['Matched Skills'] || [];
-    const missing = c.missing_skills || c['Missing Skills'] || [];
-    const matchedHtml = matched.map(s => `<span class="skill-tag-match">&#x2713; ${escapeHtml(s)}</span>`).join('');
-    const missingHtml = missing.map(s => `<span class="skill-tag-miss">&#x2715; ${escapeHtml(s)}</span>`).join('');
-
-    return `
-      <div class="leaderboard-row">
-        <div class="lb-rank">#${rank}</div>
-        <div>
-          <div class="lb-name">${escapeHtml(candName)}</div>
-          <div class="lb-sub">${escapeHtml(candEmail)} • ${escapeHtml(String(expYrs))} yrs exp</div>
-        </div>
-        <div>
-          <div class="lb-score-val">${score}%</div>
-          <span class="lb-fit-label ${fitCls}">${escapeHtml(fitLabel)}</span>
-        </div>
-        <div class="lb-pills-grid">
-          <span class="metric-pill pill-sem">SEM: ${semVal}%</span>
-          <span class="metric-pill pill-skill">SKILL: ${skillVal}%</span>
-          <span class="metric-pill pill-slate">EXP: ${expVal}%</span>
-          <span class="metric-pill pill-slate">EDU: ${eduVal}%</span>
-        </div>
-        <div class="lb-skills-wrap">
-          ${matchedHtml}${missingHtml || ''}
-        </div>
-        <div>
-          <button type="button" class="lb-action-btn" onclick="openSkillGapModal('${escapeHtml(c.candidate_id)}')">View Skill Gap Report</button>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-async function runCandidateMatching() {
-  const parseBtn = document.getElementById('parseJdBtn');
-  const matchBtn = document.getElementById('runMatchingBtn');
-  try {
-    if (parseBtn) parseBtn.disabled = true;
-    if (matchBtn) matchBtn.disabled = true;
-
-    const file = selectedJdFile || jdFileInput?.files?.[0] || null;
-    if (file) {
-      await parseCurrentJd();
-    }
-
-    const roleVal = (document.getElementById('jdRoleInput')?.value || '').trim();
-    const textVal = (document.getElementById('jdTextInput')?.value || '').trim();
-
-    setMatchingStatus('Running AI semantic matching, ranking & 100% skill gap analysis…');
-    const payload = file ? {} : { jd_text: textVal, job_role: roleVal };
-    const data = await apiFetch('/match-candidates', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (data?.job) renderParsedJd(data.job);
-    renderMatchingResults(data);
-    loaded.dashboard = false;
-    const shownCount = (latestMatchPayload?.ranked_candidates || []).length;
-    setMatchingStatus(`Ranked ${shownCount} candidate(s) with 100% Skill Gap Reports generated.`);
-  } catch (err) {
-    setMatchingStatus(err.message || 'Matching failed.', true);
-  } finally {
-    if (parseBtn) parseBtn.disabled = false;
-    if (matchBtn) matchBtn.disabled = false;
-  }
-}
-
-function downloadJsonFile(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-async function openSkillGapModal(candidateId) {
-  if (!skillGapModal) return;
-  skillGapModal.hidden = false;
-  skillGapModalTitle.textContent = 'Candidate Skill Gap Report';
-  skillGapModalBody.innerHTML = `<div class="skeleton" style="height:70px;margin-bottom:12px"></div><div class="skeleton" style="height:180px"></div>`;
-
-  try {
-    const report = await apiFetch(`/skill-gap-report/${encodeURIComponent(candidateId)}`);
-    const details = report.details || {};
-    const matched = report['Matched Skills'] || [];
-    const missing = report['Missing Skills'] || [];
-    const recs = report['Recommendations'] || {};
-
-    const cleanReportJson = {
-      Candidate: report.Candidate,
-      'Job Role': report['Job Role'],
-      'Match Score': report['Match Score'],
-      'Matched Skills': matched,
-      'Missing Skills': missing,
-      Recommendations: recs,
-    };
-
-    skillGapModalTitle.textContent = report.Candidate || 'Candidate Report';
-    skillGapModalBody.innerHTML = `
-      <div class="detail-info-grid">
-        <div class="detail-info-item"><span>Job Role</span><strong>${escapeHtml(report['Job Role'] || '—')}</strong></div>
-        <div class="detail-info-item"><span>Match Score</span><strong class="mono" style="color:${Number(report['Match Score']) >= 85 ? 'var(--success)' : 'var(--primary)'}">${escapeHtml(String(report['Match Score'] ?? 0))}%</strong></div>
-      </div>
-
-      <div style="margin-bottom:14px">
-        <span class="score-pill mono">Skill ${escapeHtml(String(details.skill_score ?? '—'))}%</span>
-        <span class="score-pill mono">Semantic ${escapeHtml(String(details.semantic_score ?? '—'))}%</span>
-        <span class="score-pill mono">Experience ${escapeHtml(String(details.experience_score ?? '—'))}%</span>
-        <span class="score-pill mono">Education ${escapeHtml(String(details.education_score ?? '—'))}%</span>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h3>Matched Skills (${matched.length})</h3></div>
-        ${matched.length
-          ? `<div class="chip-group">${matched.map(s => `<span class="skill-tag-match">&#x2713; ${escapeHtml(s)}</span>`).join('')}</div>`
-          : `<p style="color:var(--text-muted);font-size:13.5px;margin:0">No required JD skills matched yet.</p>`}
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h3>Missing Skills (${missing.length})</h3></div>
-        ${missing.length
-          ? `<div class="chip-group">${missing.map(s => `<span class="skill-tag-miss">&#x2717; ${escapeHtml(s)}</span>`).join('')}</div>`
-          : `<p style="color:var(--success);font-size:13.5px;margin:0">Zero missing skills — candidate covers 100% of required JD skills.</p>`}
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h3>AI Learning Path</h3></div>
-        ${Object.keys(recs).length
-          ? Object.entries(recs).map(([skill, course]) => `
-              <div class="rec-item">
-                <span class="rec-skill">${escapeHtml(skill)}</span>
-                <span class="rec-course">${escapeHtml(course)}</span>
-              </div>
-            `).join('')
-          : `<p style="color:var(--text-muted);font-size:13.5px;margin:0">No upskilling recommendations needed.</p>`}
-      </div>
-
-      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px">
-        <button type="button" class="btn btn-secondary btn-sm" id="printSkillGapBtn">Print Report</button>
-        <button type="button" class="btn btn-sm" id="downloadSkillGapJsonBtn">Download JSON</button>
-      </div>
-    `;
-
-    document.getElementById('downloadSkillGapJsonBtn')?.addEventListener('click', () => {
-      const slug = (report.Candidate || 'candidate').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      downloadJsonFile(`skill-gap-${slug}.json`, cleanReportJson);
-    });
-    document.getElementById('printSkillGapBtn')?.addEventListener('click', () => window.print());
-  } catch (err) {
-    skillGapModalBody.innerHTML = `<p style="color:var(--danger);text-align:center;padding:32px">${escapeHtml(err.message || 'Failed to load skill gap report.')}</p>`;
-  }
-}
-
-window.openSkillGapModal = openSkillGapModal;
-
-document.getElementById('loadSampleJdBtn')?.addEventListener('click', () => {
-  const roleEl = document.getElementById('jdRoleInput');
-  const textEl = document.getElementById('jdTextInput');
-  if (roleEl) roleEl.value = 'Data Scientist';
-  if (textEl) textEl.value = SAMPLE_JD_TEXT;
-  setMatchingStatus('Loaded sample Data Scientist JD. Click "Parse JD" or "Match & Rank Candidates".');
-});
-
-document.getElementById('parseJdBtn')?.addEventListener('click', async () => {
-  try {
-    await parseCurrentJd();
-  } catch (err) {
-    setMatchingStatus(err.message || 'Failed to parse JD.', true);
-  }
-});
-
-document.getElementById('runMatchingBtn')?.addEventListener('click', runCandidateMatching);
-
-document.getElementById('exportAllReportsBtn')?.addEventListener('click', () => {
-  if (!latestMatchPayload?.skill_gap_reports) return;
-  downloadJsonFile('all-candidate-skill-gap-reports.json', latestMatchPayload.skill_gap_reports);
-});
-
-// ── RESUME RECORDS ───────────────────────────────────────────────────────────
-async function loadResumes() {
-  const tbody = document.getElementById('resumesTbody');
-  tbody.innerHTML = `<tr><td colspan="5"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
-
-  try {
-    const data = await apiFetch('/api/admin/resumes');
-    const list = Array.isArray(data) ? data : (data.resumes || []);
-
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--text-muted)">No resumes uploaded yet.</td></tr>`;
+    const params = new URLSearchParams({ role: usersRoleFilter });
+    if (q) params.set('q', q);
+    const data = await apiFetch(`/api/admin/users?${params.toString()}`);
+    const users = data.users || [];
+    const counts = data.counts || {};
+    setText('usersTotalBadge', `${counts.total ?? users.length} accounts`);
+
+    if (!users.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">No accounts match the selected filter.</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = list.map(r => `
-      <tr>
-        <td><strong>${escapeHtml(r.candidate_name || '—')}</strong><div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email || '')}</div></td>
-        <td style="font-size:13px;color:var(--text-secondary)">${escapeHtml(r.file_name || '—')}</td>
-        <td style="font-size:12.5px;color:var(--text-muted)">${formatDateTime(r.created_at)}</td>
-        <td>${resumeBadge(r.upload_status)}</td>
-        <td style="text-align:right"><button type="button" class="btn btn-sm btn-secondary" onclick="openCandidateModal('${escapeHtml(r.candidate_id)}')">Inspect Profile</button></td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = users.map(u => {
+      const displayName = u.name || u.full_name || '—';
+      const emailLower = String(u.email || '').toLowerCase();
+      const isSelfOrPrimary = (
+        (currentAdmin && String(u.id) === String(currentAdmin.id)) ||
+        emailLower === 'admin@resume.com'
+      );
+      const isDeleteProtected = isSelfOrPrimary || emailLower === 'hr@resume.com';
+      const isActive = u.is_active !== false;
+      const createdStr = formatDate(u.created_at);
+      const activeStr = formatDate(u.last_active || u.created_at);
+
+      return `
+        <tr data-user-row="${escapeHtml(u.id)}">
+          <td><strong>${escapeHtml(displayName)}</strong></td>
+          <td style="font-size:13px;color:var(--text-muted)">${escapeHtml(u.email)}</td>
+          <td>
+            <div style="display:inline-flex;align-items:center;gap:6px">
+              <select class="user-role-select" data-user-role="${escapeHtml(u.id)}" ${isSelfOrPrimary ? 'disabled' : ''} style="padding:5px 8px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px">
+                <option value="candidate" ${u.role === 'candidate' ? 'selected' : ''}>candidate</option>
+                <option value="hr_manager" ${u.role === 'hr_manager' ? 'selected' : ''}>hr_manager</option>
+                <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>admin</option>
+              </select>
+            </div>
+          </td>
+          <td><span class="badge ${isActive ? 'badge-ok' : 'badge-err'}">${isActive ? 'Active' : 'Inactive'}</span></td>
+          <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${escapeHtml(createdStr)} / ${escapeHtml(activeStr)}</td>
+          <td style="text-align:right">
+            <div class="action-group" style="justify-content:flex-end">
+              ${isSelfOrPrimary
+                ? '<span class="badge badge-muted">Active Admin</span>'
+                : `<button type="button" class="btn-secondary btn-sm" data-reset-role="${escapeHtml(u.id)}">Reset Role</button>
+                   <button type="button" class="btn-secondary btn-sm" data-toggle-active="${escapeHtml(u.id)}" data-next-active="${isActive ? 'false' : 'true'}">${isActive ? 'Deactivate' : 'Activate'}</button>`}
+              ${isDeleteProtected
+                ? ''
+                : `<button type="button" class="btn-delete" data-delete-user="${escapeHtml(u.id)}" data-delete-name="${escapeHtml(displayName)}" data-delete-email="${escapeHtml(u.email)}">Delete</button>`}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('button[data-reset-role]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.resetRole;
+        const roleVal = tbody.querySelector(`select[data-user-role="${CSS.escape(uid)}"]`)?.value;
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        try {
+          await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: roleVal }),
+          });
+          setMsg('usersStatusMsg', `Updated role to "${roleVal}".`);
+          loadOverview();
+          loadUsersRoles();
+        } catch (err) {
+          setMsg('usersStatusMsg', err.message || 'Role update failed.', true);
+          btn.disabled = false;
+          btn.textContent = 'Reset Role';
+        }
+      });
+    });
+
+    tbody.querySelectorAll('button[data-toggle-active]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.toggleActive;
+        const nextActive = btn.dataset.nextActive === 'true';
+        btn.disabled = true;
+        try {
+          await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setMsg('usersStatusMsg', `Account ${nextActive ? 'activated' : 'deactivated'} cleanly.`);
+          loadOverview();
+          loadUsersRoles();
+        } catch (err) {
+          setMsg('usersStatusMsg', err.message || 'Status toggle failed.', true);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    tbody.querySelectorAll('button[data-delete-user]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pendingDeleteUser = {
+          id: btn.dataset.deleteUser,
+          name: btn.dataset.deleteName,
+          email: btn.dataset.deleteEmail,
+        };
+        if (deleteUserConfirmText) {
+          deleteUserConfirmText.textContent = `Are you sure you want to permanently delete ${pendingDeleteUser.name} (${pendingDeleteUser.email})? This action cannot be undone.`;
+        }
+        if (deleteUserErrorMsg) { deleteUserErrorMsg.textContent = ''; deleteUserErrorMsg.hidden = true; }
+        if (confirmDeleteUserBtn) {
+          confirmDeleteUserBtn.disabled = false;
+          confirmDeleteUserBtn.textContent = 'Delete Account';
+        }
+        if (deleteUserModal) deleteUserModal.hidden = false;
+      });
+    });
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--danger)">Failed to load resume records.</td></tr>`;
-    console.error(err);
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger)">Failed to load users: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
-adminLogoutBtn.addEventListener('click', () => signOut());
+document.getElementById('usersRoleSelect')?.addEventListener('change', (e) => {
+  usersRoleFilter = e.target.value || 'all';
+  loadUsersRoles();
+});
+document.getElementById('usersSearchInput')?.addEventListener('input', () => {
+  clearTimeout(usersSearchTimer);
+  usersSearchTimer = setTimeout(loadUsersRoles, 220);
+});
+document.getElementById('refreshUsersBtn')?.addEventListener('click', loadUsersRoles);
+
+// ── 3. PARSER & PIPELINE LOGS ────────────────────────────────────────────────
+async function loadParserLogs() {
+  const tbody = document.getElementById('parserLogsTbody');
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="9"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
+  try {
+    const qs = new URLSearchParams({ status: parserStatusFilter, file_type: parserTypeFilter });
+    const data = await apiFetch(`/api/admin/parser-logs?${qs.toString()}`);
+    const logs = data.logs || [];
+    const sum = data.summary || {};
+
+    setText('plTotalJobs', String(sum.total_jobs ?? 0));
+    setText('plSuccessRate', `${Number(sum.success_rate_pct ?? 100).toFixed(1)}%`);
+    setText('plFailedCount', String(sum.failed_count ?? 0));
+    setText('plAvgLatency', sum.avg_latency_ms !== null && sum.avg_latency_ms !== undefined ? `${sum.avg_latency_ms} ms` : '—');
+
+    if (!logs.length) {
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted)">No parser logs match the active filters.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = logs.map(r => `
+      <tr>
+        <td style="font-weight:500">${escapeHtml(r.file_name || '—')}</td>
+        <td>
+          <strong>${escapeHtml(r.candidate_name || '—')}</strong>
+          ${r.candidate_email ? `<div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email)}</div>` : ''}
+        </td>
+        <td><span class="badge badge-muted mono">${escapeHtml(String(r.file_type || '').toUpperCase())}</span></td>
+        <td>${resumeBadge(r.upload_status)}</td>
+        <td class="mono">${r.parse_duration_ms !== null && r.parse_duration_ms !== undefined ? `${r.parse_duration_ms} ms` : '—'}</td>
+        <td class="mono">${r.extracted_skill_count ?? 0}</td>
+        <td style="font-size:12.5px;color:${r.error_message ? 'var(--danger)' : 'var(--text-muted)'};max-width:220px">${escapeHtml(r.error_message || 'OK')}</td>
+        <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${formatDateTime(r.parsed_at || r.created_at)}</td>
+        <td style="text-align:right">
+          ${r.can_retry
+            ? `<button type="button" class="btn-secondary btn-sm" data-retry-log="${escapeHtml(r.id)}">Retry</button>`
+            : '<span style="font-size:12px;color:var(--text-muted)">—</span>'}
+        </td>
+      </tr>
+    `).join('');
+
+    tbody.querySelectorAll('button[data-retry-log]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const lid = btn.dataset.retryLog;
+        btn.disabled = true;
+        btn.textContent = 'Retrying…';
+        try {
+          const res = await apiFetch(`/api/admin/parser-logs/${encodeURIComponent(lid)}/retry`, { method: 'POST' });
+          setMsg('parserLogsMsg', `Re-parsed successfully in ${res.parse_duration_ms} ms (${res.extracted_skill_count} skills).`);
+          loadParserLogs();
+          loadOverview();
+        } catch (err) {
+          setMsg('parserLogsMsg', err.message || 'Retry failed.', true);
+          btn.disabled = false;
+          btn.textContent = 'Retry';
+        }
+      });
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--danger)">Failed to load parser logs: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+document.querySelectorAll('#parserStatusPills .filter-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    parserStatusFilter = pill.dataset.plStatus || 'all';
+    document.querySelectorAll('#parserStatusPills .filter-pill').forEach(p => {
+      p.classList.toggle('active', p.dataset.plStatus === parserStatusFilter);
+    });
+    loadParserLogs();
+  });
+});
+document.querySelectorAll('#parserTypePills .filter-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    parserTypeFilter = pill.dataset.plType || 'all';
+    document.querySelectorAll('#parserTypePills .filter-pill').forEach(p => {
+      p.classList.toggle('active', p.dataset.plType === parserTypeFilter);
+    });
+    loadParserLogs();
+  });
+});
+document.getElementById('refreshParserLogsBtn')?.addEventListener('click', loadParserLogs);
+document.getElementById('clearFailedParserLogsBtn')?.addEventListener('click', async () => {
+  try {
+    const res = await apiFetch('/api/admin/parser-logs/failed', { method: 'DELETE' });
+    setMsg('parserLogsMsg', `Cleared ${res.cleared_count ?? 0} failed log row(s).`);
+    loadParserLogs();
+    loadOverview();
+  } catch (err) {
+    setMsg('parserLogsMsg', err.message || 'Failed to clear logs.', true);
+  }
+});
+
+// ── 4. VOICE & FEATURE FLAGS ─────────────────────────────────────────────────
+function renderFeatureFlagsUi(data) {
+  const f = data?.flags || {};
+  const sh = data?.speech_health || {};
+
+  const voiceEl = document.getElementById('flagVoiceEnabled');
+  const whisperEl = document.getElementById('flagWhisperLocal');
+  const limitEl = document.getElementById('flagAudioLimitMb');
+  const retEl = document.getElementById('flagRetentionDays');
+
+  if (voiceEl) voiceEl.checked = Boolean(f.voice_screening_enabled);
+  if (whisperEl) whisperEl.checked = Boolean(f.whisper_local_enabled);
+  if (limitEl) limitEl.value = String(f.audio_storage_limit_mb ?? 15);
+  if (retEl) retEl.value = String(f.audio_retention_days ?? 30);
+
+  const badge = document.getElementById('speechHealthBadge');
+  if (badge) {
+    const st = sh.status || 'Ready';
+    badge.textContent = `Speech Service: ${st}`;
+    badge.className = `badge ${st === 'Ready' ? 'badge-ok' : (st === 'Disabled' ? 'badge-err' : 'badge-warn')}`;
+  }
+
+  setText('speechDiagStatus', sh.status || '—');
+  setText('speechDiagMode', sh.active_mode || '—');
+  setText('speechDiagWhisper', sh.whisper_installed ? 'Installed' : 'Not Installed');
+  setText('speechDiagSr', sh.speech_recognition_installed ? 'Installed' : 'Not Installed');
+  setText('speechDiagSoundfile', sh.soundfile_installed ? 'Installed' : 'Not Installed');
+  setText('speechDiagOpenAi', sh.openai_api_configured ? 'Configured' : 'Not Configured');
+}
+
+async function loadFeatureFlags() {
+  try {
+    const data = await apiFetch('/api/admin/feature-flags');
+    renderFeatureFlagsUi(data);
+  } catch (err) {
+    setMsg('flagsStatusMsg', err.message || 'Failed to load feature flags.', true);
+  }
+}
+
+document.getElementById('reloadFlagsBtn')?.addEventListener('click', loadFeatureFlags);
+document.getElementById('saveFlagsBtn')?.addEventListener('click', async () => {
+  const btn = document.getElementById('saveFlagsBtn');
+  btn.disabled = true;
+  try {
+    const payload = {
+      voice_screening_enabled: Boolean(document.getElementById('flagVoiceEnabled')?.checked),
+      whisper_local_enabled: Boolean(document.getElementById('flagWhisperLocal')?.checked),
+      audio_storage_limit_mb: Number(document.getElementById('flagAudioLimitMb')?.value || 15),
+      audio_retention_days: Number(document.getElementById('flagRetentionDays')?.value || 30),
+    };
+    const data = await apiFetch('/api/admin/feature-flags', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    renderFeatureFlagsUi(data);
+    setMsg('flagsStatusMsg', 'Feature flags persisted cleanly.');
+    loadOverview();
+  } catch (err) {
+    setMsg('flagsStatusMsg', err.message || 'Failed to save feature flags.', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ── 5. UAT & SATISFACTION AUDIT + CSV EXPORT ─────────────────────────────────
+async function loadUatAudit() {
+  const tbody = document.getElementById('uatAuditTbody');
+  if (tbody) tbody.innerHTML = `<tr><td colspan="6"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
+  try {
+    const data = await apiFetch('/api/admin/uat-audit');
+    const pct = Number(data.satisfaction_pct || 0);
+    const total = Number(data.total_responses || 0);
+    const avg = Number(data.avg_rating || 0);
+    const met = Boolean(data.target_met);
+
+    setText('uatAuditPct', `${pct.toFixed(1)}%`);
+    setText('uatAuditAvg', `${avg.toFixed(2)} / 5`);
+    setText('uatAuditTotal', String(total));
+
+    const fill = document.getElementById('uatAuditFill');
+    if (fill) {
+      fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+      fill.style.background = met ? '#16A34A' : (pct >= 70 ? '#2563EB' : '#D97706');
+    }
+
+    const badge = document.getElementById('uatTargetBadge');
+    if (badge) {
+      badge.textContent = total ? (met ? `PASS (${pct.toFixed(1)}% ≥ 85%)` : `BELOW TARGET (${pct.toFixed(1)}% / 85%)`) : 'NO RATINGS YET';
+    }
+
+    const rows = data.entries || [];
+    if (tbody) {
+      tbody.innerHTML = rows.length
+        ? rows.map(r => `
+          <tr>
+            <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${formatDateTime(r.created_at)}</td>
+            <td><strong>${escapeHtml(r.user_email || '—')}</strong></td>
+            <td>${roleBadge(r.user_role || 'hr_manager')}</td>
+            <td>${escapeHtml(r.module || 'Overall Platform')}</td>
+            <td class="mono"><strong>${r.rating} / 5</strong> (${'★'.repeat(Number(r.rating || 0))})</td>
+            <td style="font-size:13px;color:var(--text-secondary)">${escapeHtml(r.comment || '—')}</td>
+          </tr>
+        `).join('')
+        : `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">No UAT ratings submitted yet. Ratings submitted from HR Manager Feedback/UAT appear here automatically.</td></tr>`;
+    }
+  } catch (err) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger)">Failed to load UAT audit: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+document.getElementById('refreshUatAuditBtn')?.addEventListener('click', loadUatAudit);
+document.getElementById('exportUatCsvBtn')?.addEventListener('click', async () => {
+  try {
+    const resp = await fetch('/api/admin/uat-audit/export', {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!resp.ok) throw new Error(`Export failed (${resp.status})`);
+    const csvText = await resp.text();
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'uat-satisfaction-audit.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('CSV export failed:', err);
+  }
+});
+
+// ── 6. DEPLOYMENT & HEALTH ───────────────────────────────────────────────────
+async function loadDeploymentHealth() {
+  try {
+    const data = await apiFetch('/api/admin/health');
+    const db = data.database || {};
+    const st = data.streamlit || {};
+    const sp = data.speech_service || {};
+
+    setText('healthReleaseBadge', data.release || 'Milestone 4 · v1.0');
+    setText('dhApiStatus', data.status || 'Healthy');
+    setText('dhUptimeSub', `Uptime: ${formatUptime(data.uptime_seconds)}`);
+    setText('dhDbStatus', db.connected ? 'Connected' : 'Disconnected');
+    setText('dhDbLatencySub', db.latency_ms !== null && db.latency_ms !== undefined ? `Latency: ${db.latency_ms} ms` : (db.error || '—'));
+
+    setText('dhStreamlitStatus', st.reachable ? 'Online' : 'Offline');
+    const link = document.getElementById('dhStreamlitLink');
+    if (link && st.url) {
+      link.href = st.url;
+      link.textContent = st.url;
+    }
+
+    setText('dhPythonVer', `Py ${data.python_version || '—'}`);
+    setText('dhEnginesSub', `Speech: ${sp.status || 'Ready'}`);
+
+    const grid = document.getElementById('dhDetailsGrid');
+    if (grid) {
+      grid.innerHTML = `
+        <div class="settings-info-item"><span>Release Milestone</span><strong>${escapeHtml(data.release || 'Milestone 4 · v1.0')}</strong></div>
+        <div class="settings-info-item"><span>Embedding Engine</span><strong>${escapeHtml(data.embedding_backend || '—')}</strong></div>
+        <div class="settings-info-item"><span>Speech Active Mode</span><strong>${escapeHtml(sp.active_mode || '—')}</strong></div>
+        <div class="settings-info-item"><span>Voice Screening Flag</span><strong>${data.voice_screening_enabled ? 'Enabled' : 'Disabled'}</strong></div>
+        <div class="settings-info-item"><span>DB Query Latency</span><strong class="mono">${db.latency_ms ?? '—'} ms</strong></div>
+        <div class="settings-info-item"><span>Streamlit Endpoint</span><strong>${escapeHtml(st.url || 'http://localhost:8501')} (${st.reachable ? '200 OK' : 'Not Running'})</strong></div>
+      `;
+    }
+  } catch (err) {
+    setText('dhApiStatus', 'Error');
+    console.error('Health check failed:', err);
+  }
+}
+document.getElementById('runHealthCheckBtn')?.addEventListener('click', loadDeploymentHealth);
+
+// ── LOGOUT & BOOTSTRAP ───────────────────────────────────────────────────────
+adminLogoutBtn?.addEventListener('click', () => signOut());
 document.getElementById('topbarSignOutBtn')?.addEventListener('click', () => signOut());
 
-// ── BOOTSTRAP ────────────────────────────────────────────────────────────────
 async function bootstrap() {
   if (!getToken()) {
     window.location.replace('login.html');
@@ -1151,12 +747,11 @@ async function bootstrap() {
   setText('settingsEmail', user.email);
   setText('settingsSince', formatDate(user.created_at));
 
-  adminApp.hidden = false;
+  if (adminApp) adminApp.hidden = false;
   applySidebarState();
 
   const hash = window.location.hash.replace('#', '');
-  const startPage = pageSections[hash] ? hash : 'dashboard';
-  navigateTo(startPage);
+  navigateTo(resolveAdminPage(hash));
 }
 
 bootstrap();

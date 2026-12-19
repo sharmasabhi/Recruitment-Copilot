@@ -3,55 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Recruitment Admin · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <title>System Admin · Recruitment Copilot</title>
+  <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
 
 <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
 
-<!-- Candidate Profile Detail Modal -->
-<div id="candidateModal" class="modal-backdrop" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+<!-- Delete Account Confirmation Modal -->
+<div id="deleteUserModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="deleteUserTitle">
     <div class="modal-header">
-      <h3 id="modalTitle">Candidate Profile</h3>
-      <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close">&#x2715;</button>
-    </div>
-    <div class="modal-body" id="modalBody">
-      <p class="msg" id="modalLoading">Loading…</p>
-    </div>
-  </div>
-</div>
-
-<!-- Skill Gap Report Drawer -->
-<div id="skillGapModal" class="drawer-backdrop" hidden>
-  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="skillGapModalTitle">
-    <div class="modal-header">
-      <div>
-        <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--primary)">AI Skill Gap Report</span>
-        <h3 id="skillGapModalTitle" style="margin-top:2px">Candidate Skill Gap Report</h3>
-      </div>
-      <button type="button" class="modal-close" id="skillGapModalCloseBtn" aria-label="Close">&#x2715;</button>
-    </div>
-    <div class="modal-body" id="skillGapModalBody">
-      <p class="msg">Loading report…</p>
-    </div>
-  </div>
-</div>
-
-<!-- Delete Candidate Confirmation Modal -->
-<div id="deleteConfirmModal" class="modal-backdrop" hidden>
-  <div class="modal-card" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
-    <div class="modal-header">
-      <h3 id="deleteModalTitle">Delete Candidate</h3>
-      <button type="button" class="modal-close" id="deleteModalCloseBtn" aria-label="Close">&#x2715;</button>
+      <h3 id="deleteUserTitle">Delete User Account</h3>
+      <button type="button" class="modal-close" id="deleteUserCloseBtn" aria-label="Close">&#x2715;</button>
     </div>
     <div class="modal-body">
-      <p id="deleteConfirmText" style="margin:0 0 8px;color:var(--text-secondary);font-size:14px;line-height:1.55"></p>
-      <p id="deleteErrorMsg" class="msg msg-error" hidden></p>
+      <p id="deleteUserConfirmText" style="margin:0 0 8px;color:var(--text-secondary);font-size:14px;line-height:1.55"></p>
+      <p id="deleteUserErrorMsg" class="msg msg-error" hidden></p>
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
-        <button type="button" class="btn-secondary" id="cancelDeleteBtn">Cancel</button>
-        <button type="button" class="btn-danger-solid" id="confirmDeleteBtn">Delete Candidate</button>
+        <button type="button" class="btn-secondary" id="cancelDeleteUserBtn">Cancel</button>
+        <button type="button" class="btn-danger-solid" id="confirmDeleteUserBtn">Delete Account</button>
       </div>
     </div>
   </div>
@@ -59,7 +30,7 @@
 
 <div class="app-layout" id="adminApp" hidden>
 
-  <!-- ══ LEFT SIDEBAR (240px white, collapsible) ══════════════ -->
+  <!-- ══ LEFT SIDEBAR (SYSTEM & OPERATIONS ADMIN) ════════════ -->
   <aside class="sidebar" id="sidebar" role="navigation" aria-label="Admin navigation">
     <div class="sidebar-header">
       <div class="sidebar-brand">
@@ -69,37 +40,38 @@
     </div>
 
     <nav class="sidebar-nav">
-      <div class="nav-section-label">RECRUITMENT ADMIN</div>
+      <div class="nav-section-label">SYSTEM ADMIN</div>
+
       <button type="button" class="nav-item active" data-page="dashboard">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
         <span class="nav-label">Dashboard</span>
       </button>
-      <button type="button" class="nav-item" data-page="candidates">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span class="nav-label">Candidates</span>
+
+      <button type="button" class="nav-item" data-page="users-roles">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6"/><path d="M23 11h-6"/></svg>
+        <span class="nav-label">Users &amp; Roles</span>
       </button>
-      <button type="button" class="nav-item" data-page="resumes">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
-        <span class="nav-label">Resume Screening</span>
+
+      <button type="button" class="nav-item" data-page="parser-logs">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+        <span class="nav-label">Parser &amp; Pipeline Logs</span>
       </button>
-      <button type="button" class="nav-item" data-page="matching">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style="width:16px;height:16px">
-          <circle cx="11" cy="13" r="9" stroke="#2563EB" stroke-width="2" fill="#EFF6FF"/>
-          <circle cx="11" cy="13" r="5.5" stroke="#F43F5E" stroke-width="2" fill="#FFFFFF"/>
-          <circle cx="11" cy="13" r="2.2" fill="#0F172A"/>
-          <line x1="21" y1="3" x2="12.5" y2="11.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
-          <polyline points="16.5 3 21 3 21 7.5" stroke="#F43F5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span class="nav-label">AI Candidate Matching</span>
+
+      <button type="button" class="nav-item" data-page="feature-flags">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span class="nav-label">Voice &amp; Feature Flags</span>
       </button>
-      <button type="button" class="nav-item" data-page="interview">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
-        <span class="nav-label">AI Interview &amp; Reports</span>
+
+      <button type="button" class="nav-item" data-page="uat-audit">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span class="nav-label">UAT &amp; Satisfaction</span>
       </button>
-      <button type="button" class="nav-item" data-page="ats">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-        <span class="nav-label">ATS Integrations</span>
+
+      <button type="button" class="nav-item" data-page="deployment-health">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+        <span class="nav-label">Deployment &amp; Health</span>
       </button>
+
       <button type="button" class="nav-item" data-page="settings">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span class="nav-label">Settings</span>
@@ -125,7 +97,6 @@
   <!-- ══ MAIN CONTENT ════════════════════════════════════════ -->
   <div class="main-content">
 
-    <!-- Top Header Bar (64px) -->
     <header class="topbar" id="topbar">
       <div class="topbar-left">
         <button type="button" class="hamburger-btn" id="collapseSidebarBtn" title="Toggle sidebar" aria-label="Toggle sidebar">
@@ -143,65 +114,64 @@
       </div>
     </header>
 
-    <!-- ── DASHBOARD OVERVIEW ──────────────────────────────── -->
+    <!-- ── 1. SYSTEM OVERVIEW DASHBOARD ──────────────────────── -->
     <section class="page-section page-body" id="view-admin-dashboard">
       <div class="page-head">
         <div>
-          <h2>Recruitment Overview</h2>
-          <p>Real-time candidate pipeline, resume screening throughput, and AI matching status.</p>
+          <h2>System &amp; Operations Overview</h2>
+          <p>Role distribution, parser ingestion health, voice feature flags, UAT target compliance, and runtime telemetry.</p>
         </div>
+        <button type="button" class="btn-secondary btn-sm" id="refreshAdminOverviewBtn">Refresh</button>
       </div>
 
-      <div class="grid-4" id="overviewStatsGrid">
+      <div class="grid-5" id="overviewStatsGrid">
         <div class="metric-card">
           <div class="metric-top">
-            <span class="metric-label">Total Candidates</span>
-            <div class="kpi-icon-badge kpi-indigo">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-            </div>
+            <span class="metric-label">Users by Role</span>
           </div>
           <div>
-            <div class="metric-value mono" id="statTotalCandidates">—</div>
-            <div class="metric-sub">Registered talent pool</div>
+            <div class="metric-value mono" id="statTotalUsers">—</div>
+            <div class="metric-sub" id="statUsersByRoleSub">Admin · HR · Candidate</div>
           </div>
         </div>
 
         <div class="metric-card">
           <div class="metric-top">
-            <span class="metric-label">Parsed Resumes</span>
-            <div class="kpi-icon-badge kpi-emerald">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            </div>
+            <span class="metric-label">Parser Success Rate</span>
           </div>
           <div>
-            <div class="metric-value mono" id="statParsedResumes">—</div>
-            <div class="metric-sub" id="statTotalResumesSub">Structured &amp; indexed</div>
+            <div class="metric-value mono" id="statParserSuccessRate">—</div>
+            <div class="metric-sub" id="statTotalResumesSub">0 parsed / 0 total</div>
           </div>
         </div>
 
         <div class="metric-card">
           <div class="metric-top">
-            <span class="metric-label">Avg Match Score</span>
-            <div class="kpi-icon-badge kpi-blue">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            </div>
+            <span class="metric-label">Active Feature Flags</span>
           </div>
           <div>
-            <div class="metric-value mono" id="statAvgMatchScore">—</div>
-            <div class="metric-sub">Across evaluated pool</div>
+            <div class="metric-value mono" id="statActiveFlags">—</div>
+            <div class="metric-sub" id="statVoiceFlagSub">Voice module status</div>
           </div>
         </div>
 
         <div class="metric-card">
           <div class="metric-top">
-            <span class="metric-label">Active Job Descriptions</span>
-            <div class="kpi-icon-badge kpi-amber">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-            </div>
+            <span class="metric-label">UAT Score (≥85%)</span>
           </div>
           <div>
-            <div class="metric-value mono" id="statActiveJds">0</div>
-            <div class="metric-sub">Loaded in AI Matcher</div>
+            <div class="metric-value mono" id="statUatScore">—</div>
+            <div class="metric-sub" id="statUatSub">Milestone 4 evaluation</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Service Health</span>
+          </div>
+          <div>
+            <div class="metric-value mono" id="statServiceHealth" style="font-size:20px">—</div>
+            <div class="metric-sub" id="statServiceHealthSub">API · DB · Speech</div>
           </div>
         </div>
       </div>
@@ -209,21 +179,22 @@
       <div class="grid-2">
         <div class="card" style="margin-bottom:0">
           <div class="card-head">
-            <h3>Recent Candidates</h3>
+            <h3>Recent Registered Accounts</h3>
             <span class="badge badge-muted">Latest 8</span>
           </div>
           <div class="table-wrap">
-            <table id="recentCandidatesTable">
+            <table>
               <thead>
                 <tr>
-                  <th>Candidate</th>
-                  <th>Extracted Skills</th>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role</th>
                   <th>Status</th>
-                  <th></th>
+                  <th>Created / Last Active</th>
                 </tr>
               </thead>
-              <tbody id="recentCandidatesTbody">
-                <tr><td colspan="4"><div class="skeleton" style="height:26px;margin:8px 0"></div></td></tr>
+              <tbody id="recentAccountsTbody">
+                <tr><td colspan="5"><div class="skeleton" style="height:26px;margin:8px 0"></div></td></tr>
               </tbody>
             </table>
           </div>
@@ -231,8 +202,8 @@
 
         <div class="card" style="margin-bottom:0">
           <div class="card-head">
-            <h3>Recent Resume Activity</h3>
-            <span class="badge badge-muted">Timeline</span>
+            <h3>Recent Parser Ingestion Activity</h3>
+            <span class="badge badge-muted">Telemetry Feed</span>
           </div>
           <div class="activity-list" id="recentResumesTimeline">
             <div class="skeleton" style="height:44px"></div>
@@ -242,407 +213,298 @@
       </div>
     </section>
 
-    <!-- ── AI CANDIDATE MATCHING & SKILL GAP (ADMIN ONLY) ──── -->
-    <section class="page-section page-body" id="view-admin-matching" hidden>
-      <!-- Page Header Row -->
+    <!-- ── 2. USERS & ROLES ──────────────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-users-roles" hidden>
       <div class="matching-header-row">
         <div>
-          <h1>AI Candidate Matching &amp; Skill Gap Engine</h1>
+          <h1>Users &amp; Role Separation</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Manage role assignments (`admin`, `hr_manager`, `candidate`) and account activation safely.</p>
         </div>
-        <span class="badge-restricted">HR / ADMIN RESTRICTED</span>
+        <span class="badge badge-admin" id="usersTotalBadge">0 accounts</span>
       </div>
 
-      <!-- Card 1: 1. Job Description Input & Parser -->
       <div class="card">
-        <div class="card-head" style="margin-bottom:18px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Job Description Input &amp; Parser</h3>
-            <span style="font-size:13px;color:#64748B">Paste a job description or upload a PDF, DOCX, or TXT file</span>
-          </div>
-          <label for="jdFileInput" id="jdDropZone" class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
-            Upload JD File
-          </label>
-          <input type="file" id="jdFileInput" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown">
+        <div class="search-bar" style="margin-bottom:14px">
+          <input type="search" id="usersSearchInput" placeholder="Search accounts by Name or Email…" autocomplete="off">
+          <select id="usersRoleSelect" aria-label="Filter by role" style="padding:8.5px 12px;border:1px solid var(--border);border-radius:7px;font-size:13.5px;background:#fff;color:var(--text)">
+            <option value="all">All Roles</option>
+            <option value="candidate">Candidate</option>
+            <option value="hr_manager">HR Manager</option>
+            <option value="admin">Admin</option>
+          </select>
+          <button type="button" class="btn-secondary btn-sm" id="refreshUsersBtn">Refresh</button>
         </div>
 
-        <div class="file-chip" id="jdFileChip" hidden>
-          <div class="file-chip-meta">
-            <span class="badge badge-admin" id="jdFileExt">TXT</span>
-            <strong id="jdFileName">job_description.txt</strong>
-            <span id="jdFileSize" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>
-          </div>
-          <button type="button" class="btn-secondary btn-sm" id="jdFileRemoveBtn">Remove</button>
-        </div>
+        <p class="msg" id="usersStatusMsg"></p>
 
-        <div class="field">
-          <label for="jdRoleInput">Target Job Role (optional override)</label>
-          <input type="text" id="jdRoleInput" placeholder="e.g. Data Scientist">
-        </div>
-
-        <div class="field">
-          <label for="jdTextInput">Job Description Text</label>
-          <textarea id="jdTextInput" placeholder="Paste job title, required skills (e.g., Python, ML, SQL, AWS, TensorFlow, Docker), experience years, and education…"></textarea>
-        </div>
-
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button type="button" class="btn-secondary" id="parseJdBtn" style="border-radius:8px;padding:10px 16px">Parse Job Description</button>
-          <button type="button" class="btn-secondary" id="runMatchingBtn" style="border-radius:8px;padding:10px 16px">Parse &amp; Match All Candidates</button>
-          <button type="button" class="btn-ghost btn-sm" id="loadSampleJdBtn">Load Sample JD</button>
-          <span class="badge badge-admin" id="embeddingEngineBadge" style="margin-left:auto">Engine: Ready</span>
-        </div>
-        <p class="msg" id="matchingStatusMsg"></p>
-      </div>
-
-      <!-- Card 2: Parsed Output Summary Card -->
-      <div class="card" id="parsedJdContent" hidden>
-        <div class="card-head" style="margin-bottom:6px">
-          <h3 id="parsedJdRole" style="font-size:16px;font-weight:700;color:#0F172A;margin:0">—</h3>
-          <span class="badge-mint" id="parsedJdExp">EXPERIENCE: UNSPECIFIED (WEIGHTS REDISTRIBUTED)</span>
-        </div>
-        <p id="parsedJdEdu" style="font-size:13px;color:#64748B;margin:0">Education: Unspecified</p>
-
-        <div class="micro-heading">NORMALIZED REQUIRED SKILLS</div>
-        <div class="chip-group" id="parsedJdSkills" style="margin-top:0"></div>
-
-        <div id="parsedJdPreferredWrap" hidden>
-          <div class="micro-heading">PREFERRED SKILLS</div>
-          <div class="chip-group" id="parsedJdPreferred" style="margin-top:0"></div>
-        </div>
-        <span id="parsedJdRoleBadge" hidden></span>
-      </div>
-
-      <!-- Ranked Candidate Leaderboard -->
-      <div id="matchingResultsPanel" hidden>
-        <div class="grid-4" style="margin-bottom:14px">
-          <div class="metric-card">
-            <div class="metric-top"><span class="metric-label">Candidates Ranked</span></div>
-            <div class="metric-value mono" id="matchTotalCandidates">0</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-top"><span class="metric-label">Skill Gap Coverage</span></div>
-            <div class="metric-value mono" style="color:var(--success-bright)" id="matchCoverage">100%</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-top"><span class="metric-label">Strong Fit (≥85%)</span></div>
-            <div class="metric-value mono" id="matchStrongCount">0</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-top"><span class="metric-label">Average Match Score</span></div>
-            <div class="metric-value mono" id="matchAvgScore">0%</div>
-          </div>
-        </div>
-
-        <div class="leaderboard-toolbar">
-          <div>
-            <strong style="font-size:16px;color:#0F172A">Ranked Candidates Leaderboard</strong>
-            <span style="font-size:13px;color:#64748B;margin-left:8px">Sorted descending by overall matching score</span>
-          </div>
-          <button type="button" class="btn-secondary btn-sm" id="exportAllReportsBtn">Export All Reports (JSON)</button>
-        </div>
-        <div class="leaderboard-list">
-          <div id="matchingLeaderboardBody"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── CANDIDATES DIRECTORY ────────────────────────────── -->
-    <section class="page-section page-body" id="view-admin-candidates" hidden>
-      <div class="page-head">
-        <div>
-          <h2>Candidate Directory</h2>
-          <p>Search candidates, filter by normalized skills, and inspect parsed resume details.</p>
-        </div>
-        <span id="candidateCount" class="badge badge-muted mono"></span>
-      </div>
-      <div class="card">
-        <div class="search-bar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" id="candidateSearchInput" placeholder="Search by candidate name or email…" autocomplete="off">
-        </div>
-        <div class="filter-pills" id="candidateSkillFilters"></div>
-        <div class="table-wrap" style="margin-top:12px">
-          <table>
-            <thead>
-              <tr>
-                <th>Candidate</th>
-                <th>Skills</th>
-                <th>Resume</th>
-                <th>Profile</th>
-                <th>Registered</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="candidatesTbody">
-              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── RESUME SCREENING ────────────────────────────────── -->
-    <section class="page-section page-body" id="view-admin-resumes" hidden>
-      <div class="page-head">
-        <div>
-          <h2>Resume Screening</h2>
-          <p>All uploaded PDF and DOCX resumes and parsing statuses across candidates.</p>
-        </div>
-      </div>
-      <div class="card">
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Candidate</th>
-                <th>File Name</th>
-                <th>Upload Date</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
                 <th>Status</th>
-                <th></th>
+                <th>Created / Last Active</th>
+                <th style="text-align:right">Actions</th>
               </tr>
             </thead>
-            <tbody id="resumesTbody">
-              <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
+            <tbody id="usersTableTbody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading accounts…</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- ── AI INTERVIEW & REPORTS (ADMIN ONLY) ───────────── -->
-    <section class="page-section page-body" id="view-admin-interview" hidden>
+    <!-- ── 3. PARSER & PIPELINE LOGS ─────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-parser-logs" hidden>
       <div class="matching-header-row">
         <div>
-          <h1>AI Interview &amp; Evaluation Engine</h1>
-          <p>Generate role-specific questions, run live interview evaluations, and review structured hiring reports with automated ATS updates.</p>
+          <h1>Parser &amp; Pipeline Logs</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Read-only ingestion telemetry across PDF &amp; DOCX parsing runs, latency, skill extraction counts, and error recovery.</p>
         </div>
-        <span class="badge-restricted">HR / ADMIN RESTRICTED</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-secondary btn-sm" id="clearFailedParserLogsBtn">Clear Failed Logs</button>
+          <button type="button" class="btn-secondary btn-sm" id="refreshParserLogsBtn">Refresh</button>
+        </div>
       </div>
 
-      <!-- Card 1: 1. Role-Specific Interview Question Generator -->
+      <div class="grid-4" style="margin-bottom:16px">
+        <div class="metric-card">
+          <div class="metric-label">Total Parse Jobs</div>
+          <div class="metric-value mono" id="plTotalJobs">0</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Success Rate</div>
+          <div class="metric-value mono" style="color:var(--success-bright)" id="plSuccessRate">100%</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Failed Jobs</div>
+          <div class="metric-value mono" id="plFailedCount">0</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Avg Parse Latency</div>
+          <div class="metric-value mono" id="plAvgLatency">—</div>
+        </div>
+      </div>
+
       <div class="card">
-        <div class="card-head" style="margin-bottom:18px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Role-Specific Interview Question Generator</h3>
-            <span style="font-size:13px;color:#64748B">Select a target role and difficulty tier to generate technical interview questions</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+          <div class="filter-pills" id="parserStatusPills" style="margin:0">
+            <button type="button" class="filter-pill active" data-pl-status="all">All Statuses</button>
+            <button type="button" class="filter-pill" data-pl-status="parsed">Parsed</button>
+            <button type="button" class="filter-pill" data-pl-status="failed">Failed</button>
+          </div>
+          <div class="filter-pills" id="parserTypePills" style="margin:0">
+            <button type="button" class="filter-pill active" data-pl-type="all">All Types</button>
+            <button type="button" class="filter-pill" data-pl-type="pdf">PDF</button>
+            <button type="button" class="filter-pill" data-pl-type="docx">DOCX</button>
           </div>
         </div>
 
-        <div class="grid-3" style="margin-bottom:12px">
-          <div class="field" style="margin-bottom:0">
-            <label for="intRoleSelect">Target Role</label>
-            <select id="intRoleSelect">
-              <option value="Data Scientist">Data Scientist</option>
-              <option value="Backend Developer">Backend Developer</option>
-              <option value="Cloud Engineer">Cloud Engineer</option>
-              <option value="AI Engineer">AI Engineer</option>
-              <option value="Business Analyst">Business Analyst</option>
-              <option value="DevOps Engineer">DevOps Engineer</option>
-              <option value="__custom__">Custom Role…</option>
-            </select>
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="intDifficultySelect">Difficulty</label>
-            <select id="intDifficultySelect">
-              <option value="Easy">Easy</option>
-              <option value="Medium" selected>Medium</option>
-              <option value="Hard">Hard</option>
-            </select>
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="intCountInput">Question Count (Max 10)</label>
-            <input type="number" id="intCountInput" min="1" max="10" step="1" value="5">
-          </div>
-        </div>
+        <p class="msg" id="parserLogsMsg"></p>
 
-        <div class="field" id="intCustomRoleWrap" hidden>
-          <label for="intCustomRoleInput">Custom Job Role</label>
-          <input type="text" id="intCustomRoleInput" placeholder="e.g. Site Reliability Engineer">
-        </div>
-
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button type="button" class="btn-secondary" id="generateQuestionsBtn" style="border-radius:8px;padding:10px 16px">Generate Questions</button>
-          <button type="button" class="btn-secondary" id="startAdminSimBtn" style="border-radius:8px;padding:10px 16px">Start Simulator Preview</button>
-          <span class="msg" id="intGenStatusMsg" style="margin:0"></span>
-        </div>
-
-        <div id="generatedQuestionsWrap" style="margin-top:18px" hidden></div>
-
-        <!-- Inline Simulator Preview Panel -->
-        <div id="adminSimulatorPanel" style="margin-top:18px;padding-top:18px;border-top:1px solid #E2E8F0" hidden>
-          <div class="card-head" style="margin-bottom:12px">
-            <div>
-              <h3 style="margin:0;font-size:15px">Interactive Simulator Preview</h3>
-              <span style="font-size:12.5px;color:#64748B" id="adminSimMeta">Session active</span>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center">
-              <label for="adminSimAtsSelect" style="font-size:12px;font-weight:600;color:#475569">Post-Interview ATS:</label>
-              <select id="adminSimAtsSelect" style="padding:6px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px">
-                <option value="greenhouse">Greenhouse</option>
-                <option value="lever">Lever</option>
-                <option value="zoho">Zoho Recruit</option>
-                <option value="workday">Workday</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid-2" style="margin-bottom:12px">
-            <div class="field" style="margin-bottom:0">
-              <label for="adminSimCandName">Candidate Name</label>
-              <input type="text" id="adminSimCandName" value="HR Preview Candidate" placeholder="Candidate Name">
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="adminSimCandEmail">Candidate Email</label>
-              <input type="email" id="adminSimCandEmail" value="preview@candidate.io" placeholder="candidate@example.com">
-            </div>
-          </div>
-
-          <div id="adminSimQuestionsBody" class="entries-list"></div>
-
-          <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap">
-            <button type="button" class="btn" id="adminSimCompleteBtn" style="border-radius:8px;padding:10px 18px">Complete Interview &amp; Push ATS Status</button>
-            <span class="msg" id="adminSimStatusMsg" style="margin:0"></span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 2: 2. Candidate Interview Reports & Analytics -->
-      <div class="card">
-        <div class="card-head" style="margin-bottom:12px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">2. Candidate Interview Reports &amp; Analytics</h3>
-            <span style="font-size:13px;color:#64748B">Ranked interview evaluations, technical breakdowns, and post-interview ATS status updates</span>
-          </div>
-          <button type="button" class="btn-secondary btn-sm" id="refreshInterviewReportsBtn">Refresh Reports</button>
-        </div>
-
-        <div class="filter-pills" id="intProviderFilterPills" style="margin-top:0;margin-bottom:16px">
-          <button type="button" class="filter-pill active" data-int-ats-filter="ALL">All Providers</button>
-          <button type="button" class="filter-pill" data-int-ats-filter="GREENHOUSE">Greenhouse</button>
-          <button type="button" class="filter-pill" data-int-ats-filter="LEVER">Lever</button>
-          <button type="button" class="filter-pill" data-int-ats-filter="ZOHO">Zoho Recruit</button>
-          <button type="button" class="filter-pill" data-int-ats-filter="WORKDAY">Workday</button>
-        </div>
-
-        <div class="grid-4" style="margin-bottom:16px">
-          <div class="metric-card">
-            <div class="metric-label">Total Interviews</div>
-            <div class="metric-value mono" id="intMetricTotal">0</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">Avg Score</div>
-            <div class="metric-value mono" id="intMetricAvg">0%</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">Strong Hires</div>
-            <div class="metric-value mono" style="color:var(--success-bright)" id="intMetricStrong">0</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">ATS Updates Sent</div>
-            <div class="metric-value mono" id="intMetricAts">0</div>
-          </div>
-        </div>
-
-        <div class="leaderboard-list">
-          <div id="interviewReportsBody"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── ATS INTEGRATIONS (ADMIN ONLY) ───────────────────── -->
-    <section class="page-section page-body" id="view-admin-ats" hidden>
-      <div class="matching-header-row">
-        <div>
-          <h1>ATS Candidate Synchronization &amp; Status Pipeline</h1>
-          <p>Sync candidates from Greenhouse, Lever, Zoho Recruit, and Workday without duplicates and audit post-interview ATS updates.</p>
-        </div>
-        <span class="badge-restricted">HR / ADMIN RESTRICTED</span>
-      </div>
-
-      <!-- Card 1: 1. Connected ATS Providers -->
-      <div class="card">
-        <div class="card-head" style="margin-bottom:18px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Connected ATS Providers</h3>
-            <span style="font-size:13px;color:#64748B">Live API connectors activate automatically when credentials are configured; otherwise sandbox connectors run safely</span>
-          </div>
-          <button type="button" class="btn" id="syncAllAtsBtn" style="border-radius:8px;padding:9px 16px">Sync All ATS</button>
-        </div>
-
-        <div class="grid-4" id="atsProvidersGrid" style="margin-bottom:6px"></div>
-        <p class="msg" id="atsSyncStatusMsg"></p>
-      </div>
-
-      <!-- Card 2: 2. Synced ATS Candidates & Pipeline Logs -->
-      <div class="card">
-        <div class="card-head" style="margin-bottom:12px">
-          <div>
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0">2. Synced ATS Candidates &amp; Pipeline Logs</h3>
-              <span class="badge badge-admin" id="atsActiveFilterBadge">Showing: All Providers</span>
-            </div>
-            <span style="font-size:13px;color:#64748B;display:block;margin-top:3px">Filter synced candidates and audit logs by ATS provider, or view all connected providers together</span>
-          </div>
-          <button type="button" class="btn-secondary btn-sm" id="refreshAtsLogsBtn">Refresh</button>
-        </div>
-
-        <div class="filter-pills" id="atsFilterPills" style="margin-top:0;margin-bottom:16px">
-          <button type="button" class="filter-pill active" data-ats-filter="ALL">All Providers</button>
-          <button type="button" class="filter-pill" data-ats-filter="GREENHOUSE">Greenhouse</button>
-          <button type="button" class="filter-pill" data-ats-filter="LEVER">Lever</button>
-          <button type="button" class="filter-pill" data-ats-filter="ZOHO">Zoho Recruit</button>
-          <button type="button" class="filter-pill" data-ats-filter="WORKDAY">Workday</button>
-        </div>
-
-        <div class="micro-heading" style="margin-top:0;display:flex;justify-content:space-between;align-items:center">
-          <span>SYNCED CANDIDATES</span>
-          <span class="badge badge-muted" id="atsSyncedCountBadge">0 candidates</span>
-        </div>
-        <div class="table-wrap" style="margin-bottom:20px">
+        <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>ATS Provider</th>
+                <th>File Name</th>
                 <th>Candidate</th>
-                <th>Role</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Latency</th>
                 <th>Skills</th>
-                <th>Sync Status</th>
-                <th>Last Synced</th>
+                <th>Error / Notes</th>
+                <th>Timestamp</th>
+                <th style="text-align:right">Action</th>
               </tr>
             </thead>
-            <tbody id="atsSyncedCandidatesTbody">
-              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading synced ATS candidates…</td></tr>
+            <tbody id="parserLogsTbody">
+              <tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted)">Loading parser logs…</td></tr>
             </tbody>
           </table>
         </div>
+      </div>
+    </section>
 
-        <div class="micro-heading">AUDIT &amp; POST-INTERVIEW STATUS LOGS</div>
+    <!-- ── 4. VOICE & FEATURE FLAGS ──────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-feature-flags" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>Voice Screening Controls &amp; Feature Flags</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Operational toggles and retention governance for the Voice Screening module (persisted across reloads).</p>
+        </div>
+        <span class="badge badge-admin" id="speechHealthBadge">Speech Service: Checking…</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Module Feature Toggles &amp; Limits</h3>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <strong style="display:block;font-size:14px;color:#0F172A">Voice Screening Enabled</strong>
+              <span style="font-size:12.5px;color:#64748B">When disabled, `POST /api/voice/screen` rejects new submissions with 503.</span>
+            </div>
+            <label class="toggle-switch" aria-label="Voice Screening Enabled">
+              <input type="checkbox" id="flagVoiceEnabled" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <strong style="display:block;font-size:14px;color:#0F172A">Whisper Local Transcription</strong>
+              <span style="font-size:12.5px;color:#64748B">Prefer local OpenAI Whisper (`base`) when installed, otherwise use SpeechRecognition / fallback mode.</span>
+            </div>
+            <label class="toggle-switch" aria-label="Whisper Local Transcription">
+              <input type="checkbox" id="flagWhisperLocal" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+
+          <div class="grid-2" style="margin-top:12px">
+            <div class="field" style="margin-bottom:0">
+              <label for="flagAudioLimitMb">Audio Storage Limit (MB)</label>
+              <input type="number" id="flagAudioLimitMb" min="1" max="100" value="15">
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label for="flagRetentionDays">Audio Retention (Days)</label>
+              <input type="number" id="flagRetentionDays" min="1" max="365" value="30">
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap">
+            <button type="button" class="btn" id="saveFlagsBtn">Save Feature Flags</button>
+            <button type="button" class="btn-secondary btn-sm" id="reloadFlagsBtn">Reload</button>
+            <span class="msg" id="flagsStatusMsg" style="margin:0"></span>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Speech-Service Diagnostics</h3>
+          </div>
+          <div class="settings-info-grid">
+            <div class="settings-info-item"><span>Health Status</span><strong id="speechDiagStatus">—</strong></div>
+            <div class="settings-info-item"><span>Active Mode</span><strong id="speechDiagMode">—</strong></div>
+            <div class="settings-info-item"><span>Local Whisper Package</span><strong id="speechDiagWhisper">—</strong></div>
+            <div class="settings-info-item"><span>SpeechRecognition Package</span><strong id="speechDiagSr">—</strong></div>
+            <div class="settings-info-item"><span>SoundFile Decoder</span><strong id="speechDiagSoundfile">—</strong></div>
+            <div class="settings-info-item"><span>OpenAI Cloud Key</span><strong id="speechDiagOpenAi">—</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 5. UAT & SATISFACTION AUDIT ───────────────────────── -->
+    <section class="page-section page-body" id="view-admin-uat-audit" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>UAT &amp; Satisfaction Audit</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Single-source audit of HR &amp; user UAT ratings against the Milestone 4 ≥85% satisfaction benchmark.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="badge-restricted" id="uatTargetBadge">CHECKING…</span>
+          <button type="button" class="btn btn-sm" id="exportUatCsvBtn">Export CSV</button>
+          <button type="button" class="btn-secondary btn-sm" id="refreshUatAuditBtn">Refresh</button>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:16px">
+        <div class="metric-card">
+          <div class="metric-label">Satisfaction Score (Target ≥85%)</div>
+          <div class="metric-value mono" id="uatAuditPct">0.0%</div>
+          <div class="uat-progress-wrap">
+            <div class="uat-progress-fill" id="uatAuditFill" style="width:0%;background:#2563EB"></div>
+            <div class="uat-target-marker" title="85% Target"></div>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Average Rating</div>
+          <div class="metric-value mono" id="uatAuditAvg">0.00 / 5</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Total Audit Entries</div>
+          <div class="metric-value mono" id="uatAuditTotal">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Timestamped UAT Ratings &amp; Comments</h3>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Timestamp</th>
-                <th>ATS Provider</th>
-                <th>Action</th>
-                <th>Candidate</th>
-                <th>Status Pushed</th>
-                <th>Result</th>
+                <th>User Email</th>
+                <th>Role</th>
+                <th>Module</th>
+                <th>Rating</th>
+                <th>Comment</th>
               </tr>
             </thead>
-            <tbody id="atsLogsTbody">
-              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading ATS logs…</td></tr>
+            <tbody id="uatAuditTbody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading UAT audit entries…</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- ── SETTINGS ────────────────────────────────────────── -->
+    <!-- ── 6. DEPLOYMENT & HEALTH ────────────────────────────── -->
+    <section class="page-section page-body" id="view-admin-deployment-health" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>Deployment &amp; System Health</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Live FastAPI runtime uptime, database ping latency, AI engines, and Streamlit deployment verification.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="badge badge-admin" id="healthReleaseBadge">Milestone 4 · v1.0</span>
+          <button type="button" class="btn btn-sm" id="runHealthCheckBtn">Run Health Check</button>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:16px">
+        <div class="metric-card">
+          <div class="metric-label">API Status &amp; Uptime</div>
+          <div class="metric-value mono" id="dhApiStatus">—</div>
+          <div class="metric-sub" id="dhUptimeSub">FastAPI uptime</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Database Ping</div>
+          <div class="metric-value mono" id="dhDbStatus">—</div>
+          <div class="metric-sub" id="dhDbLatencySub">Query latency</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Streamlit Dashboard</div>
+          <div class="metric-value mono" id="dhStreamlitStatus" style="font-size:20px">—</div>
+          <div class="metric-sub"><a id="dhStreamlitLink" href="http://localhost:8501" target="_blank" rel="noopener">http://localhost:8501</a></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Runtime Environment</div>
+          <div class="metric-value mono" id="dhPythonVer">—</div>
+          <div class="metric-sub" id="dhEnginesSub">Embedding &amp; Speech engines</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Live Service Verification Snapshot</h3></div>
+        <div class="settings-info-grid" id="dhDetailsGrid"></div>
+      </div>
+    </section>
+
+    <!-- ── 7. SETTINGS ───────────────────────────────────────── -->
     <section class="page-section page-body" id="view-admin-settings" hidden>
       <div class="page-head">
         <div>
           <h2>Settings</h2>
-          <p>Your HR / Administrator account details.</p>
+          <p>Your System Administrator account details.</p>
         </div>
       </div>
       <div class="card">
@@ -659,8 +521,7 @@
   </div><!-- /main-content -->
 </div><!-- /app-layout -->
 
-<script src="js/auth.js?v=10"></script>
-<script src="js/admin.js?v=10"></script>
-<script src="js/milestone3_admin.js?v=10"></script>
+<script src="js/auth.js?v=8"></script>
+<script src="js/admin.js?v=15"></script>
 </body>
 </html>

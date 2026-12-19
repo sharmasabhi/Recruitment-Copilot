@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Candidate Portal · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
   <div class="app-layout" id="candidateApp" hidden>
@@ -32,13 +32,21 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 6 0"/><line x1="14.5" y1="10" x2="19" y2="10"/><line x1="14.5" y1="14" x2="18" y2="14"/></svg>
           <span class="nav-label">My Profile</span>
         </button>
-        <button type="button" class="nav-item" data-page="resumes">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
-          <span class="nav-label">My Resumes</span>
+        <button type="button" class="nav-item" data-page="applications">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+          <span class="nav-label">Applications / Status</span>
+        </button>
+        <button type="button" class="nav-item" data-page="voice-screening">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          <span class="nav-label">Voice Screening</span>
         </button>
         <button type="button" class="nav-item" data-page="interview-sim">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
           <span class="nav-label">AI Interview Simulator</span>
+        </button>
+        <button type="button" class="nav-item" data-page="feedback">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span class="nav-label">Feedback / UAT</span>
         </button>
         <button type="button" class="nav-item" data-page="settings">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -454,17 +462,142 @@
           </div>
         </section>
 
-        <!-- My Resumes -->
-        <section class="page-section" id="view-resumes" hidden>
+        <!-- Applications / Status -->
+        <section class="page-section" id="view-applications" hidden>
           <div class="page-head">
             <div>
-              <h2>My Resumes</h2>
-              <p>View your uploaded resume history and load extracted details for editing.</p>
+              <h2>Applications &amp; Pipeline Status</h2>
+              <p>Track your active roles, ATS source, recruitment stage, and latest decision status.</p>
             </div>
-            <button type="button" data-nav="resume">Upload New Resume</button>
+            <button type="button" class="btn-secondary btn-sm" id="candAppsRefreshBtn">Refresh</button>
           </div>
+
           <div class="card">
-            <div id="myResumesContainer"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Role / Job Title</th>
+                    <th>Source / ATS</th>
+                    <th>Current Stage</th>
+                    <th>Final Outcome</th>
+                    <th>Last Updated</th>
+                  </tr>
+                </thead>
+                <tbody id="candApplicationsTbody">
+                  <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading your application status…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Voice Screening -->
+        <section class="page-section" id="view-voice-screening" hidden>
+          <div class="matching-header-row">
+            <div>
+              <h1>Voice Screening Round</h1>
+              <p>Record or upload your spoken response to your assigned screening prompt.</p>
+            </div>
+            <span class="badge badge-admin" id="candVoiceStatusBadge">Checking…</span>
+          </div>
+
+          <div class="card" id="candVoicePausedNotice" hidden>
+            <div class="empty-state" style="padding:28px">
+              <h3 style="margin:0 0 6px;color:#0F172A">Voice Screening is currently paused by Admin</h3>
+              <p style="margin:0;color:#64748B">Please check back later or continue with Resume Upload and AI Interview Simulator.</p>
+            </div>
+          </div>
+
+          <div id="candVoiceActiveWrap">
+            <div class="card">
+              <div class="card-head" style="margin-bottom:14px">
+                <div>
+                  <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Assigned Screening Prompt</h3>
+                  <span style="font-size:13px;color:#64748B" id="candVoiceRoleHint">Role-aligned voice screening assessment</span>
+                </div>
+                <span class="badge badge-ok" id="candVoiceCompletionBadge">Pending</span>
+              </div>
+
+              <div class="field">
+                <label for="candVoiceRoleSelect">Target Role</label>
+                <select id="candVoiceRoleSelect">
+                  <option value="Data Scientist">Data Scientist</option>
+                  <option value="Backend Developer">Backend Developer</option>
+                  <option value="Cloud Engineer">Cloud Engineer</option>
+                  <option value="AI Engineer">AI Engineer</option>
+                </select>
+              </div>
+
+              <div class="card" style="background:#F8FAFC;margin-bottom:14px;padding:14px 16px">
+                <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#64748B;margin-bottom:4px">Screening Question</div>
+                <p id="candVoicePromptText" style="margin:0;font-size:14px;color:#0F172A;line-height:1.5"></p>
+              </div>
+
+              <div class="voice-rec-bar">
+                <span class="rec-dot" id="candVoiceRecDot"></span>
+                <button type="button" class="btn btn-sm" id="candVoiceStartBtn">Start Recording</button>
+                <button type="button" class="btn-secondary btn-sm" id="candVoiceStopBtn" disabled>Stop Recording</button>
+                <label for="candVoiceFileInput" class="btn-secondary btn-sm" style="margin:0;cursor:pointer">Upload Audio (.wav / .webm)</label>
+                <input type="file" id="candVoiceFileInput" accept=".wav,.webm,.mp3,.m4a,.ogg,.flac,audio/*" style="display:none">
+                <span id="candVoiceRecStatus" style="font-size:13px;color:#475569">Ready to record</span>
+              </div>
+
+              <audio id="candVoiceAudioPreview" controls hidden style="width:100%;margin-bottom:12px"></audio>
+
+              <div class="field">
+                <label for="candVoiceTranscriptHint">Live Speech Preview / Notes (optional fallback)</label>
+                <textarea id="candVoiceTranscriptHint" rows="3" style="min-height:74px" placeholder="Optional speech preview captured by your browser microphone…"></textarea>
+              </div>
+
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <button type="button" class="btn" id="candVoiceSubmitBtn">Submit Voice Screening</button>
+                <span class="msg" id="candVoiceSubmitMsg" style="margin:0"></span>
+              </div>
+
+              <div id="candVoiceResultCard" hidden style="margin-top:16px;padding-top:16px;border-top:1px solid #E2E8F0">
+                <div class="grid-3" style="margin-bottom:12px">
+                  <div class="metric-card">
+                    <div class="metric-label">Completion Status</div>
+                    <div class="metric-value" style="font-size:20px;color:var(--success-bright)" id="candVrStatus">Completed</div>
+                  </div>
+                  <div class="metric-card">
+                    <div class="metric-label">Voice Score</div>
+                    <div class="metric-value mono" id="candVrScore">0%</div>
+                  </div>
+                  <div class="metric-card">
+                    <div class="metric-label">Words &amp; Fluency</div>
+                    <div class="metric-value mono" id="candVrWords">0 words</div>
+                    <div class="metric-sub" id="candVrFluency">+0 fluency bonus</div>
+                  </div>
+                </div>
+                <p style="font-size:13px;color:#475569;margin:0"><strong>Transcript Preview:</strong> <span id="candVrTranscript"></span></p>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>2. My Voice Screening Submissions</h3>
+                <button type="button" class="btn-secondary btn-sm" id="candVoiceRefreshBtn">Refresh</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Role</th>
+                      <th>Status</th>
+                      <th>Words</th>
+                      <th>Voice Score</th>
+                      <th>Transcript Preview</th>
+                      <th>Submitted</th>
+                    </tr>
+                  </thead>
+                  <tbody id="candVoiceHistoryTbody">
+                    <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading submissions…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -550,6 +683,62 @@
           </div>
         </section>
 
+        <!-- Feedback / UAT -->
+        <section class="page-section" id="view-feedback" hidden>
+          <div class="page-head">
+            <div>
+              <h2>Feedback / UAT</h2>
+              <p>Rate your experience using Recruitment Copilot so our team can improve candidate workflows.</p>
+            </div>
+          </div>
+
+          <div class="card" id="candFeedbackFormCard" style="max-width:680px">
+            <div class="card-head"><h3>Share Your Usability Rating</h3></div>
+
+            <div class="field">
+              <label>Overall Rating (1–5 Stars)</label>
+              <div class="star-rating-group" id="candFbStarGroup" role="radiogroup" aria-label="Rating">
+                <button type="button" class="star-btn" data-cand-star="1" aria-label="1 star">★</button>
+                <button type="button" class="star-btn" data-cand-star="2" aria-label="2 stars">★</button>
+                <button type="button" class="star-btn" data-cand-star="3" aria-label="3 stars">★</button>
+                <button type="button" class="star-btn" data-cand-star="4" aria-label="4 stars">★</button>
+                <button type="button" class="star-btn active" data-cand-star="5" aria-label="5 stars">★</button>
+              </div>
+              <span id="candFbRatingLabel" style="margin-left:10px;font-size:13px;font-weight:600;color:#0F172A">5 / 5 Stars</span>
+            </div>
+
+            <div class="field">
+              <label for="candFbModuleSelect">Area Evaluated</label>
+              <select id="candFbModuleSelect">
+                <option value="Overall Platform">Overall Platform</option>
+                <option value="Resume Upload">Resume Upload</option>
+                <option value="Applications / Status">Applications / Status</option>
+                <option value="Voice Screening">Voice Screening</option>
+                <option value="AI Interview Simulator">AI Interview Simulator</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="candFbComment">Optional Comments</label>
+              <textarea id="candFbComment" rows="3" placeholder="Tell us what worked smoothly or what could be improved…"></textarea>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <button type="button" class="btn" id="candFbSubmitBtn">Submit Feedback</button>
+              <span class="msg" id="candFbMsg" style="margin:0"></span>
+            </div>
+          </div>
+
+          <div class="card" id="candFeedbackThanksCard" hidden style="max-width:680px">
+            <div class="empty-state" style="padding:32px">
+              <span class="badge badge-ok" style="margin-bottom:10px">Feedback Recorded</span>
+              <h3 style="margin:0 0 6px;color:#0F172A">Thank you for your feedback!</h3>
+              <p id="candFeedbackThanksText" style="margin:0 0 16px;color:#64748B">Your rating has been saved and included in our platform UAT quality metrics.</p>
+              <button type="button" class="btn-secondary btn-sm" id="candFeedbackAnotherBtn">Submit Another Rating</button>
+            </div>
+          </div>
+        </section>
+
         <!-- Settings -->
         <section class="page-section" id="view-settings" hidden>
           <div class="page-head">
@@ -590,8 +779,9 @@
     </div>
   </div>
 
-  <script src="js/auth.js?v=4"></script>
-  <script src="js/app.js?v=4"></script>
-  <script src="js/milestone3_candidate.js?v=4"></script>
+  <script src="js/auth.js?v=8"></script>
+  <script src="js/app.js?v=7"></script>
+  <script src="js/milestone3_candidate.js?v=5"></script>
+  <script src="js/candidate_m4.js?v=1"></script>
 </body>
 </html>

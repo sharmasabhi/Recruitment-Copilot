@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from app.auth import require_admin
+from app.auth import require_hr_or_admin
 from app.candidate_data import fetch_all_hydrated_candidates, fetch_hydrated_candidate_detail
 from matching.evaluate import evaluate_candidate, rank_candidates
 from matching.jd_parser import parse_jd_text, read_jd_file
@@ -45,12 +45,29 @@ def get_matching_summary() -> dict[str, Any]:
         return {
             "active_job_descriptions": 1 if job else 0,
             "avg_match_score": None,
+            "evaluated_count": 0,
+            "qualified_count": 0,
+            "strong_fit_count": 0,
+            "moderate_fit_count": 0,
+            "low_fit_count": 0,
+            "qualification_rate": 0.0,
             "score_distribution": {"strong": 0, "good": 0, "partial": 0, "low": 0},
         }
     scores = [float(r.get("matching_score") or 0) for r in reports]
+    strong_fit = sum(1 for s in scores if s >= 80.0)
+    moderate_fit = sum(1 for s in scores if 60.0 <= s < 80.0)
+    low_fit = sum(1 for s in scores if s < 60.0)
+    qualified = strong_fit + moderate_fit
+    qual_rate = round((qualified / len(scores)) * 100.0, 1) if scores else 0.0
     return {
         "active_job_descriptions": 1 if job else 0,
         "avg_match_score": round(sum(scores) / len(scores), 1),
+        "evaluated_count": len(scores),
+        "qualified_count": qualified,
+        "strong_fit_count": strong_fit,
+        "moderate_fit_count": moderate_fit,
+        "low_fit_count": low_fit,
+        "qualification_rate": qual_rate,
         "score_distribution": {
             "strong": sum(1 for s in scores if s >= 85.0),
             "good": sum(1 for s in scores if 65.0 <= s < 85.0),
@@ -72,6 +89,38 @@ def _cache_reports(ranked: list[dict[str, Any]]) -> None:
 def _get_cached_report(candidate_id: str) -> dict[str, Any] | None:
     with _STATE_LOCK:
         return _STATE["reports_by_candidate"].get(candidate_id)
+
+
+def get_cached_candidate_score(candidate_id: str) -> float | None:
+    report = _get_cached_report(candidate_id)
+    if not report:
+        return None
+    val = report.get("matching_score")
+    return float(val) if val is not None else None
+
+
+def get_skill_gap_trends(limit: int = 8) -> list[dict[str, Any]]:
+    with _STATE_LOCK:
+        reports = list(_STATE["reports_by_candidate"].values())
+    if not reports:
+        return []
+    counts: dict[str, int] = {}
+    for rep in reports:
+        gap = rep.get("skill_gap_report") or {}
+        for sk in gap.get("Missing Skills") or []:
+            clean = str(sk or "").strip()
+            if clean:
+                counts[clean] = counts.get(clean, 0) + 1
+    ranked = sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:limit]
+    total = len(reports)
+    return [
+        {
+            "skill": sk,
+            "missing_count": cnt,
+            "affected_pct": round((cnt / total) * 100.0, 1) if total else 0.0,
+        }
+        for sk, cnt in ranked
+    ]
 
 
 def remove_cached_report(candidate_id: str) -> None:
@@ -98,7 +147,7 @@ def _to_scoring_candidate(hydrated: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/parse-jd")
 @router.post("/api/admin/parse-jd")
-async def parse_jd_endpoint(request: Request, _admin_user: dict = Depends(require_admin)):
+async def parse_jd_endpoint(request: Request, _admin_user: dict = Depends(require_hr_or_admin)):
     """Parse raw JD text or an uploaded JD file (PDF/DOCX/TXT/MD) into normalized requirements."""
     content_type = (request.headers.get("content-type") or "").lower()
     jd_text = ""
@@ -160,7 +209,7 @@ async def parse_jd_endpoint(request: Request, _admin_user: dict = Depends(requir
 
 @router.post("/match-candidates")
 @router.post("/api/admin/match-candidates")
-async def match_candidates_endpoint(request: Request, _admin_user: dict = Depends(require_admin)):
+async def match_candidates_endpoint(request: Request, _admin_user: dict = Depends(require_hr_or_admin)):
     """Rank all candidates against the active or provided JD and generate 100% skill gap reports."""
     try:
         body = await request.json()
@@ -225,7 +274,7 @@ def get_skill_gap_report(
     candidate_id: str,
     jd_text: str | None = Query(default=None),
     job_role: str | None = Query(default=None),
-    _admin_user: dict = Depends(require_admin),
+    _admin_user: dict = Depends(require_hr_or_admin),
 ):
     """Fetch an individual candidate's structured Skill Gap & Learning Path report (Admin/HR only)."""
     if jd_text and jd_text.strip():

@@ -173,7 +173,7 @@
         engine: generated.engine || 'Ready',
         questions: qs,
       };
-      const session = await apiFetch('/api/interview/start', {
+      const session = await apiFetch('/api/interview/start-interview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -202,7 +202,7 @@
     btn.disabled = true;
     btn.textContent = 'Generating Report…';
     try {
-      const report = await apiFetch('/api/interview/complete', {
+      const report = await apiFetch('/api/interview/final-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: activeSession.session_id }),

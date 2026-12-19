@@ -716,3 +716,191 @@ def candidate_personal_recommendations(candidate: dict = Depends(require_candida
         },
         "recommended_jobs": recommended_jobs,
     }
+
+
+_ATS_LABELS = {
+    "greenhouse": "Greenhouse",
+    "lever": "Lever",
+    "zoho": "Zoho Recruit",
+    "workday": "Workday",
+    "direct": "Direct",
+}
+
+
+def _format_ats_source(raw: str | None) -> str:
+    clean = (raw or "").strip().lower()
+    return _ATS_LABELS.get(clean, clean.title() if clean else "Direct")
+
+
+def _normalize_outcome(ats_status: str | None, recommendation: str | None, score: float | None) -> str:
+    st = (ats_status or "").strip()
+    rec = (recommendation or "").strip()
+    st_low = st.lower()
+    if "selected" in st_low or "passed" in st_low or rec in {"Strong Hire", "Hire"} or (score is not None and score >= 70.0):
+        return "Selected / Interview Passed - Next Round"
+    if "hold" in st_low or "reject" in st_low or rec == "Hold" or (score is not None and score < 70.0):
+        return "Hold / Rejected - Skill Review"
+    return "In Review"
+
+
+@router.get("/applications")
+def get_candidate_applications(candidate: dict = Depends(require_candidate)):
+    """Return pipeline applications & real-time stages/outcomes strictly for the signed-in candidate."""
+    from app.m4_store import ensure_milestone4_tables
+    from interview.db_store import ensure_milestone3_tables
+
+    ensure_milestone3_tables()
+    ensure_milestone4_tables()
+
+    cid = str(candidate["id"])
+    cemail = (candidate.get("email") or "").strip().lower()
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT file_name, upload_status, parsed_data, created_at, parsed_at
+                FROM public.resumes
+                WHERE candidate_id = %s::uuid
+                ORDER BY created_at DESC
+                LIMIT 5
+                """,
+                (cid,),
+            )
+            resumes = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT id::text AS id, job_role, voice_score::float AS voice_score,
+                       final_score::float AS final_score, created_at
+                FROM public.voice_screenings
+                WHERE candidate_id = %s::uuid
+                   OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s)
+                ORDER BY created_at DESC
+                """,
+                (cid, cemail, cemail),
+            )
+            voice_rows = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT id::text AS id, job_role, status, ats_provider, created_at, completed_at
+                FROM public.interview_sessions
+                WHERE candidate_id = %s::uuid
+                   OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s)
+                ORDER BY created_at DESC
+                """,
+                (cid, cemail, cemail),
+            )
+            session_rows = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT id::text AS id, job_role, overall_score::float AS overall_score,
+                       recommendation, ats_provider, ats_status, created_at
+                FROM public.interview_reports
+                WHERE candidate_id = %s::uuid
+                   OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s)
+                ORDER BY created_at DESC
+                """,
+                (cid, cemail, cemail),
+            )
+            report_rows = cur.fetchall()
+
+            ats_logs = []
+            if cemail:
+                cur.execute(
+                    """
+                    SELECT provider, action, status_pushed, details, created_at
+                    FROM public.ats_sync_logs
+                    WHERE LOWER(candidate_email) = %s
+                    ORDER BY created_at DESC
+                    """,
+                    (cemail,),
+                )
+                ats_logs = cur.fetchall()
+
+    latest_resume = resumes[0] if resumes else None
+    has_parsed_resume = any((r.get("upload_status") == "parsed") for r in resumes)
+    resume_ts = (latest_resume.get("parsed_at") or latest_resume.get("created_at")) if latest_resume else None
+
+    apps_by_role: dict[str, dict] = {}
+
+    def _ensure_role_entry(raw_role: str | None, source: str = "Direct") -> dict:
+        role_label = (raw_role or "").strip() or "General Software & AI Track"
+        key = role_label.lower()
+        if key not in apps_by_role:
+            apps_by_role[key] = {
+                "role_title": role_label,
+                "source_ats": source,
+                "current_stage": "Resume Parsed" if has_parsed_resume else "Applied",
+                "final_outcome": "In Review",
+                "last_updated": resume_ts or candidate.get("created_at"),
+                "_rank": 2 if has_parsed_resume else 1,
+            }
+        return apps_by_role[key]
+
+    def _touch(entry: dict, ts) -> None:
+        if ts and (entry["last_updated"] is None or str(ts) > str(entry["last_updated"])):
+            entry["last_updated"] = ts
+
+    for log in ats_logs:
+        details = log.get("details") if isinstance(log.get("details"), dict) else {}
+        role_hint = details.get("role") or (report_rows[0]["job_role"] if report_rows else None) or "Candidate Pipeline"
+        src = _format_ats_source(log.get("provider"))
+        entry = _ensure_role_entry(role_hint, src)
+        if src != "Direct":
+            entry["source_ats"] = src
+        if log.get("action") == "Post-Interview Status Update" and entry["_rank"] < 5:
+            entry["current_stage"] = "Final Decision"
+            entry["_rank"] = 5
+            entry["final_outcome"] = _normalize_outcome(log.get("status_pushed"), None, None)
+        _touch(entry, log.get("created_at"))
+
+    for vr in voice_rows:
+        entry = _ensure_role_entry(vr.get("job_role"))
+        if entry["_rank"] < 3:
+            entry["current_stage"] = "Voice Screening"
+            entry["_rank"] = 3
+        _touch(entry, vr.get("created_at"))
+
+    for sr in session_rows:
+        src = _format_ats_source(sr.get("ats_provider")) if sr.get("ats_provider") else "Direct"
+        entry = _ensure_role_entry(sr.get("job_role"), src)
+        if src != "Direct" and entry["source_ats"] == "Direct":
+            entry["source_ats"] = src
+        if entry["_rank"] < 4:
+            entry["current_stage"] = "AI Interview"
+            entry["_rank"] = 4
+        _touch(entry, sr.get("completed_at") or sr.get("created_at"))
+
+    for rep in report_rows:
+        src = _format_ats_source(rep.get("ats_provider")) if rep.get("ats_provider") else "Direct"
+        entry = _ensure_role_entry(rep.get("job_role"), src)
+        if src != "Direct":
+            entry["source_ats"] = src
+        entry["current_stage"] = "Final Decision"
+        entry["_rank"] = 5
+        entry["final_outcome"] = _normalize_outcome(
+            rep.get("ats_status"),
+            rep.get("recommendation"),
+            rep.get("overall_score"),
+        )
+        _touch(entry, rep.get("created_at"))
+
+    if not apps_by_role:
+        _ensure_role_entry("General Candidate Profile", "Direct")
+
+    applications = sorted(
+        (
+            {k: v for k, v in item.items() if k != "_rank"}
+            for item in apps_by_role.values()
+        ),
+        key=lambda row: str(row.get("last_updated") or ""),
+        reverse=True,
+    )
+
+    return {
+        "candidate_email": candidate.get("email"),
+        "applications": applications,
+    }

@@ -508,13 +508,15 @@ def sync_ats_candidates(provider: str) -> dict[str, Any]:
     }
 
 
-def _map_recommendation_to_ats_status(recommendation: str) -> str:
+def _map_recommendation_to_ats_status(recommendation: str, score: float | None = None) -> str:
+    if score is not None:
+        if float(score) >= 70.0:
+            return "Selected / Interview Passed - Next Round"
+        return "Hold / Rejected - Skill Review"
     rec = (recommendation or "").strip().lower()
-    if "strong hire" in rec:
-        return "Final Interview Passed - Offer Stage"
-    if "hire" in rec:
-        return "Interview Passed - Next Round"
-    return "On Hold - Skill Review"
+    if "strong hire" in rec or "hire" in rec or "select" in rec:
+        return "Selected / Interview Passed - Next Round"
+    return "Hold / Rejected - Skill Review"
 
 
 def push_interview_status_to_ats(
@@ -534,13 +536,15 @@ def push_interview_status_to_ats(
         prov = "greenhouse"
 
     mod = _PROVIDERS[prov]
-    ats_status = _map_recommendation_to_ats_status(recommendation)
+    ats_status = _map_recommendation_to_ats_status(recommendation, score=interview_score)
     summary = (
         f"AI Interview Score: {round(float(interview_score), 1)}% | "
         f"Recommendation: {recommendation}"
         + (f" | Role: {role}" if role else "")
     )
     res = mod.update_candidate_status(candidate_email_or_id, ats_status, summary)
+    mode = res.get("mode", "sandbox")
+    log_result = f"success - {mode}" if res.get("updated") else f"failed - {mode}"
 
     norm_skills = normalize_skills(skills or [])
     log_row = _log_ats_event(
@@ -549,8 +553,8 @@ def push_interview_status_to_ats(
         candidate_name=candidate_name or candidate_email_or_id,
         candidate_email=candidate_email_or_id if "@" in str(candidate_email_or_id) else "",
         status_pushed=ats_status,
-        result="success" if res.get("updated") else "failed",
-        mode=res.get("mode", "sandbox"),
+        result=log_result,
+        mode=mode,
         details={
             "score": round(float(interview_score), 1),
             "recommendation": recommendation,
@@ -562,7 +566,8 @@ def push_interview_status_to_ats(
         "status": "ok",
         "provider": prov,
         "ats_status": ats_status,
-        "mode": res.get("mode", "sandbox"),
+        "result": log_result,
+        "mode": mode,
         "log": log_row,
     }
 
@@ -713,13 +718,13 @@ def fetch_synced_candidates(provider: str | None = None, limit: int = 100) -> li
         })
     combined.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
 
-    seen: set[tuple[str, str]] = set()
+    seen: set[str] = set()
     out: list[dict[str, Any]] = []
     for row in combined:
         prov_upper = str(row.get("provider") or "").strip().upper()
         email = str(row.get("candidate_email") or "").strip().lower()
         name = str(row.get("candidate_name") or "").strip()
-        dedup_key = (prov_upper, email or name.lower())
+        dedup_key = email if email else f"{prov_upper}:{name.lower()}"
         if dedup_key in seen:
             continue
         seen.add(dedup_key)

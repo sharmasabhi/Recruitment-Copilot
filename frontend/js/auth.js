@@ -73,7 +73,9 @@ async function signOut() {
 }
 
 function redirectByRole(role) {
-  return role === 'admin' ? 'admin.html' : 'index.html';
+  if (role === 'admin') return 'admin.html';
+  if (role === 'hr_manager') return 'hr.html';
+  return 'index.html';
 }
 
 function escapeHtml(str) {

@@ -23,10 +23,13 @@ create table if not exists public.interview_sessions (
   status text not null default 'in_progress' check (status in ('in_progress','completed')),
   questions jsonb not null default '[]'::jsonb,
   answers jsonb not null default '[]'::jsonb,
+  ats_provider text,
   created_by text,
   created_at timestamptz not null default now(),
   completed_at timestamptz
 );
+
+alter table public.interview_sessions add column if not exists ats_provider text;
 
 create index if not exists idx_interview_sessions_candidate on public.interview_sessions(candidate_id);
 create index if not exists idx_interview_sessions_status on public.interview_sessions(status);

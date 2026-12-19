@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HR Manager · Recruitment Copilot</title>
+  <link rel="stylesheet" href="css/style.css?v=7">
+</head>
+<body>
+
+<div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+<!-- Candidate Profile Detail Modal -->
+<div id="candidateModal" class="modal-backdrop" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-header">
+      <h3 id="modalTitle">Candidate Profile</h3>
+      <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body" id="modalBody">
+      <p class="msg" id="modalLoading">Loading…</p>
+    </div>
+  </div>
+</div>
+
+<!-- Skill Gap & Learning Path Drawer + Interview Report Drawer -->
+<div id="skillGapModal" class="drawer-backdrop" hidden>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="skillGapModalTitle">
+    <div class="modal-header">
+      <h3 id="skillGapModalTitle">Report Details</h3>
+      <button type="button" class="modal-close" id="skillGapModalCloseBtn" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body" id="skillGapModalBody">
+      <p class="msg">Loading report…</p>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div id="deleteConfirmModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+    <div class="modal-header">
+      <h3 id="deleteModalTitle">Delete Candidate</h3>
+      <button type="button" class="modal-close" id="deleteModalCloseBtn" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="modal-body">
+      <p id="deleteConfirmText" style="margin:0 0 8px;color:var(--text-secondary);font-size:14px;line-height:1.55"></p>
+      <p id="deleteErrorMsg" class="msg msg-error" hidden></p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
+        <button type="button" class="btn-secondary" id="cancelDeleteBtn">Cancel</button>
+        <button type="button" class="btn-danger-solid" id="confirmDeleteBtn">Delete Candidate</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="app-layout" id="hrApp" hidden>
+
+  <!-- ══ LEFT SIDEBAR (HR MANAGER — 8 ITEMS + LOGOUT) ══════════ -->
+  <aside class="sidebar" id="sidebar" role="navigation" aria-label="HR Manager navigation">
+    <div class="sidebar-header">
+      <div class="sidebar-brand">
+        <div class="mark">RC</div>
+        <span class="sidebar-brand-text">Recruitment Copilot</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section-label">HR MANAGER</div>
+
+      <button type="button" class="nav-item active" data-page="dashboard">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span class="nav-label">HR Dashboard</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="candidates">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="nav-label">Candidates</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="screening">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+        <span class="nav-label">Resume Screening</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="matching">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style="width:16px;height:16px">
+          <circle cx="11" cy="13" r="9" stroke="#2563EB" stroke-width="2" fill="#EFF6FF"/>
+          <circle cx="11" cy="13" r="5.5" stroke="#F43F5E" stroke-width="2" fill="#FFFFFF"/>
+          <circle cx="11" cy="13" r="2.2" fill="#0F172A"/>
+          <line x1="21" y1="3" x2="12.5" y2="11.5" stroke="#0F172A" stroke-width="2" stroke-linecap="round"/>
+          <polyline points="16.5 3 21 3 21 7.5" stroke="#F43F5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="nav-label">AI Candidate Matching</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="voice-screening">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        <span class="nav-label">Voice Screening</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="interview">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
+        <span class="nav-label">AI Interview &amp; Reports</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="analytics">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span class="nav-label">Analytics</span>
+      </button>
+
+      <button type="button" class="nav-item" data-page="feedback">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span class="nav-label">Feedback / UAT</span>
+      </button>
+
+      <button type="button" class="nav-item nav-logout" id="hrLogoutBtn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span class="nav-label">Logout</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-user-card">
+        <div class="sidebar-user-avatar" id="sidebarHrAvatar">HM</div>
+        <div class="sidebar-user-meta">
+          <strong id="sidebarHrName">HR Manager</strong>
+          <span class="badge badge-admin" style="padding:1px 7px;font-size:10px;margin-top:3px">HR MANAGER</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ══ MAIN CONTENT ════════════════════════════════════════ -->
+  <div class="main-content">
+
+    <!-- Sticky 60px Top Header Bar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <button type="button" class="hamburger-btn" id="collapseSidebarBtn" title="Toggle sidebar" aria-label="Toggle sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <h1 class="topbar-title" id="topbarPageTitle">HR Dashboard</h1>
+      </div>
+      <div class="topbar-right">
+        <span class="badge badge-admin">HR MANAGER</span>
+        <button type="button" class="btn-secondary btn-sm" id="topbarSignOutBtn">Sign Out</button>
+      </div>
+    </header>
+
+    <!-- ── 1. HR DASHBOARD OVERVIEW ──────────────────────────── -->
+    <section class="page-section page-body" id="view-hr-dashboard">
+      <div class="page-head">
+        <div>
+          <h2>HR Pipeline Overview</h2>
+          <p>Real-time candidate pool, hiring success rate, interview throughput, and UAT user satisfaction metrics.</p>
+        </div>
+      </div>
+
+      <div class="grid-4" id="hrOverviewGrid">
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Total Candidates</span>
+            <div class="kpi-icon-badge kpi-indigo">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="hrStatTotalCandidates">—</div>
+            <div class="metric-sub" id="hrStatPoolSplit">Direct &amp; ATS-imported</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Hiring Success Rate</span>
+            <div class="kpi-icon-badge kpi-emerald">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="hrStatHiringSuccess">—</div>
+            <div class="metric-sub" id="hrStatHiringSuccessSub">Strong Hire / Hire share</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Interviews Completed</span>
+            <div class="kpi-icon-badge kpi-blue">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="hrStatInterviews">—</div>
+            <div class="metric-sub" id="hrStatInterviewAvg">Avg evaluation score</div>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">User Satisfaction</span>
+            <div class="kpi-icon-badge kpi-amber">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </div>
+          </div>
+          <div>
+            <div class="metric-value mono" id="hrStatSatisfaction">—</div>
+            <div class="metric-sub" id="hrStatSatisfactionSub">Target ≥85% UAT score</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Recent Candidates</h3>
+            <span class="badge badge-muted">Latest 8</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Candidate</th>
+                  <th>Extracted Skills</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="hrRecentCandidatesTbody">
+                <tr><td colspan="4"><div class="skeleton" style="height:26px;margin:8px 0"></div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>Recent ATS &amp; Pipeline Activity</h3>
+            <span class="badge badge-muted">Pipeline Feed</span>
+          </div>
+          <div class="activity-list" id="hrRecentAtsTimeline">
+            <div class="skeleton" style="height:44px"></div>
+            <div class="skeleton" style="height:44px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 2. CANDIDATES DIRECTORY ────────────────────────────── -->
+    <section class="page-section page-body" id="view-hr-candidates" hidden>
+      <div class="page-head">
+        <div>
+          <h2>Candidate Directory</h2>
+          <p>Search candidates, filter by normalized skills, and inspect parsed resume details.</p>
+        </div>
+        <span id="candidateCount" class="badge badge-muted mono"></span>
+      </div>
+      <div class="card">
+        <div class="search-bar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="candidateSearchInput" placeholder="Search by candidate name or email…" autocomplete="off">
+        </div>
+        <div class="filter-pills" id="candidateSkillFilters"></div>
+        <div class="table-wrap" style="margin-top:12px">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>Skills</th>
+                <th>Resume</th>
+                <th>Profile</th>
+                <th>Registered</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="candidatesTbody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 3. RESUME SCREENING ────────────────────────────────── -->
+    <section class="page-section page-body" id="view-hr-screening" hidden>
+      <div class="page-head">
+        <div>
+          <h2>Resume Screening</h2>
+          <p>Upload and parse PDF or DOCX resumes, inspect extracted skills, and monitor parsing records.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:14px">
+          <div>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Upload &amp; Parse Resume</h3>
+            <span style="font-size:13px;color:#64748B">Supports PDF and DOCX (including tables and Word text boxes)</span>
+          </div>
+          <label for="hrResumeFileInput" class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer">
+            Select PDF / DOCX
+          </label>
+          <input type="file" id="hrResumeFileInput" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none">
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span id="hrResumeFileLabel" style="font-size:13px;color:#475569">No file selected</span>
+          <button type="button" class="btn btn-sm" id="hrParseResumeBtn">Parse Resume Now</button>
+          <span class="msg" id="hrResumeParseMsg" style="margin:0"></span>
+        </div>
+        <div id="hrParsedResumePreview" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid #E2E8F0">
+          <div class="detail-info-grid" id="hrParsedResumeMeta"></div>
+          <div class="micro-heading" style="margin-top:8px">EXTRACTED SKILLS</div>
+          <div class="chip-group" id="hrParsedResumeSkills"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>2. Resume Screening Records</h3>
+          <button type="button" class="btn-secondary btn-sm" id="hrRefreshResumesBtn">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>File Name</th>
+                <th>Extracted Skills</th>
+                <th>Upload Date</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="resumesTbody">
+              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 4. AI CANDIDATE MATCHING & SKILL GAP ───────────────── -->
+    <section class="page-section page-body" id="view-hr-matching" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>AI Candidate Matching &amp; Skill Gap Engine</h1>
+        </div>
+        <span class="badge-restricted">HR MANAGER</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:18px">
+          <div>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Job Description Input &amp; Parser</h3>
+            <span style="font-size:13px;color:#64748B">Paste a job description or upload a PDF, DOCX, or TXT file</span>
+          </div>
+          <label for="jdFileInput" id="jdDropZone" class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer">
+            Upload JD File
+          </label>
+          <input type="file" id="jdFileInput" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown">
+        </div>
+
+        <div class="file-chip" id="jdFileChip" hidden>
+          <div class="file-chip-meta">
+            <span class="badge badge-admin" id="jdFileExt">TXT</span>
+            <strong id="jdFileName">job_description.txt</strong>
+            <span id="jdFileSize" class="mono" style="font-size:11.5px;color:var(--text-muted)"></span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="jdFileRemoveBtn">Remove</button>
+        </div>
+
+        <div class="field">
+          <label for="jdRoleInput">Target Job Role (optional override)</label>
+          <input type="text" id="jdRoleInput" placeholder="e.g. Data Scientist">
+        </div>
+
+        <div class="field">
+          <label for="jdTextInput">Job Description Text</label>
+          <textarea id="jdTextInput" placeholder="Paste job title, required skills (e.g., Python, ML, SQL, AWS, TensorFlow, Docker), experience years, and education…"></textarea>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn-secondary" id="parseJdBtn" style="border-radius:8px;padding:10px 16px">Parse Job Description</button>
+          <button type="button" class="btn-secondary" id="runMatchingBtn" style="border-radius:8px;padding:10px 16px">Parse &amp; Match All Candidates</button>
+          <button type="button" class="btn-ghost btn-sm" id="loadSampleJdBtn">Load Sample JD</button>
+          <span class="badge badge-admin" id="embeddingEngineBadge" style="margin-left:auto">Engine: Ready</span>
+        </div>
+        <p class="msg" id="matchingStatusMsg"></p>
+      </div>
+
+      <div class="card" id="parsedJdContent" hidden>
+        <div class="card-head" style="margin-bottom:6px">
+          <h3 id="parsedJdRole" style="font-size:16px;font-weight:700;color:#0F172A;margin:0">—</h3>
+          <span class="badge-mint" id="parsedJdExp">EXPERIENCE: UNSPECIFIED (WEIGHTS REDISTRIBUTED)</span>
+        </div>
+        <p id="parsedJdEdu" style="font-size:13px;color:#64748B;margin:0">Education: Unspecified</p>
+
+        <div class="micro-heading">NORMALIZED REQUIRED SKILLS</div>
+        <div class="chip-group" id="parsedJdSkills" style="margin-top:0"></div>
+
+        <div id="parsedJdPreferredWrap" hidden>
+          <div class="micro-heading">PREFERRED SKILLS</div>
+          <div class="chip-group" id="parsedJdPreferred" style="margin-top:0"></div>
+        </div>
+        <span id="parsedJdRoleBadge" hidden></span>
+      </div>
+
+      <div id="matchingResultsPanel" hidden>
+        <div class="grid-4" style="margin-bottom:14px">
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Candidates Ranked</span></div>
+            <div class="metric-value mono" id="matchTotalCandidates">0</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Skill Gap Coverage</span></div>
+            <div class="metric-value mono" style="color:var(--success-bright)" id="matchCoverage">100%</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Strong Fit (≥85%)</span></div>
+            <div class="metric-value mono" id="matchStrongCount">0</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Average Match Score</span></div>
+            <div class="metric-value mono" id="matchAvgScore">0%</div>
+          </div>
+        </div>
+
+        <div class="leaderboard-toolbar">
+          <div>
+            <strong style="font-size:16px;color:#0F172A">Ranked Candidates Leaderboard (Top 10)</strong>
+            <span style="font-size:13px;color:#64748B;margin-left:8px">Sorted descending by overall matching score</span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="exportAllReportsBtn">Export All Reports (JSON)</button>
+        </div>
+        <div class="leaderboard-list">
+          <div id="matchingLeaderboardBody"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 5. VOICE SCREENING (MILESTONE 4) ───────────────────── -->
+    <section class="page-section page-body" id="view-hr-voice-screening" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>AI Voice Screening &amp; Fluency Scoring</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Record candidate audio answers or upload WAV/WebM audio, transcribe, score keywords &amp; fluency (+10 for ≥25 words), and update Final Score (0.6 × Resume + 0.4 × Voice).</p>
+        </div>
+        <span class="badge-restricted">WHISPER / VOICE AI</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:14px">
+          <div>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Record or Upload Candidate Voice Answer</h3>
+            <span style="font-size:13px;color:#64748B">Select a candidate or enter details, record via microphone, and evaluate</span>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:12px">
+          <div class="field" style="margin-bottom:0">
+            <label for="voiceCandidateSelect">Candidate Profile</label>
+            <select id="voiceCandidateSelect">
+              <option value="">Custom / Unregistered Candidate…</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="voiceCandidateEmail">Candidate Email</label>
+            <input type="email" id="voiceCandidateEmail" placeholder="candidate@example.com">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="voiceRoleInput">Target Role</label>
+            <input type="text" id="voiceRoleInput" value="Data Scientist" placeholder="e.g. Data Scientist">
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:12px">
+          <div class="field" style="margin-bottom:0">
+            <label for="voiceKeywordsInput">Expected Keywords (comma-separated)</label>
+            <input type="text" id="voiceKeywordsInput" value="Python, SQL, Machine Learning, FastAPI, Docker" placeholder="Python, FastAPI, SQL, Docker">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="voiceResumeScoreInput">Resume Score Override (0–100, optional)</label>
+            <input type="number" id="voiceResumeScoreInput" min="0" max="100" step="0.1" placeholder="Auto from matched score / profile">
+          </div>
+        </div>
+
+        <div class="voice-rec-bar">
+          <span class="rec-dot" id="voiceRecDot"></span>
+          <button type="button" class="btn btn-sm" id="voiceStartRecBtn">Start Microphone Recording</button>
+          <button type="button" class="btn-secondary btn-sm" id="voiceStopRecBtn" disabled>Stop Recording</button>
+          <label for="voiceAudioFileInput" class="btn-secondary btn-sm" style="margin:0;cursor:pointer">Upload Audio (.wav / .webm)</label>
+          <input type="file" id="voiceAudioFileInput" accept=".wav,.webm,.mp3,.m4a,.ogg,.flac,audio/*" style="display:none">
+          <span id="voiceRecStatus" style="font-size:13px;color:#475569">Ready to record or upload audio</span>
+        </div>
+
+        <audio id="voiceAudioPreview" controls hidden style="width:100%;margin-bottom:12px"></audio>
+
+        <div class="field">
+          <label for="voiceTranscriptInput">Live Caption / Optional Transcript Fallback</label>
+          <textarea id="voiceTranscriptInput" rows="3" style="min-height:80px" placeholder="Optional: captured speech or text transcript used when offline audio STT libraries are unavailable…"></textarea>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button type="button" class="btn" id="voiceEvaluateBtn">Transcribe &amp; Evaluate Voice Score</button>
+          <span class="msg" id="voiceStatusMsg" style="margin:0"></span>
+        </div>
+
+        <div id="voiceResultCard" hidden style="margin-top:18px;padding-top:16px;border-top:1px solid #E2E8F0">
+          <div class="grid-4" style="margin-bottom:12px">
+            <div class="metric-card">
+              <div class="metric-label">Voice Score</div>
+              <div class="metric-value mono" id="vrVoiceScore">0%</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">Resume Score</div>
+              <div class="metric-value mono" id="vrResumeScore">0%</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">Final Blended Score</div>
+              <div class="metric-value mono" style="color:var(--primary)" id="vrFinalScore">0%</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">Fluency &amp; Words</div>
+              <div class="metric-value mono" id="vrWordCount">0</div>
+              <div class="metric-sub" id="vrFluencyBonus">+0 fluency bonus</div>
+            </div>
+          </div>
+          <p style="font-size:12.5px;color:#64748B;margin:0 0 8px"><strong>Transcript:</strong> <span id="vrTranscriptText"></span></p>
+          <div class="chip-group" id="vrKeywordsChips"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>2. Saved Voice Screenings</h3>
+          <button type="button" class="btn-secondary btn-sm" id="refreshVoiceScreeningsBtn">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>Role</th>
+                <th>Words</th>
+                <th>Voice Score</th>
+                <th>Resume Score</th>
+                <th>Final Score</th>
+                <th>Keywords</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="voiceScreeningsTbody">
+              <tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">Loading voice screenings…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 6. AI INTERVIEW & REPORTS ──────────────────────────── -->
+    <section class="page-section page-body" id="view-hr-interview" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>AI Interview &amp; Evaluation Engine</h1>
+          <p>Generate role-specific questions, run live interview evaluations, inspect candidate profiles, and filter reports by ATS connector.</p>
+        </div>
+        <span class="badge-restricted">HR MANAGER</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:18px">
+          <div>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Role-Specific Interview Question Generator</h3>
+            <span style="font-size:13px;color:#64748B">Select a target role and difficulty tier to generate technical interview questions</span>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:12px">
+          <div class="field" style="margin-bottom:0">
+            <label for="intRoleSelect">Target Role</label>
+            <select id="intRoleSelect">
+              <option value="Data Scientist">Data Scientist</option>
+              <option value="Backend Developer">Backend Developer</option>
+              <option value="Cloud Engineer">Cloud Engineer</option>
+              <option value="AI Engineer">AI Engineer</option>
+              <option value="Business Analyst">Business Analyst</option>
+              <option value="DevOps Engineer">DevOps Engineer</option>
+              <option value="__custom__">Custom Role…</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="intDifficultySelect">Difficulty</label>
+            <select id="intDifficultySelect">
+              <option value="Easy">Easy</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="Hard">Hard</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="intCountInput">Question Count (Max 10)</label>
+            <input type="number" id="intCountInput" min="1" max="10" step="1" value="5">
+          </div>
+        </div>
+
+        <div class="field" id="intCustomRoleWrap" hidden>
+          <label for="intCustomRoleInput">Custom Job Role</label>
+          <input type="text" id="intCustomRoleInput" placeholder="e.g. Site Reliability Engineer">
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn-secondary" id="generateQuestionsBtn" style="border-radius:8px;padding:10px 16px">Generate Questions</button>
+          <button type="button" class="btn-secondary" id="startAdminSimBtn" style="border-radius:8px;padding:10px 16px">Start Simulator Preview</button>
+          <span class="msg" id="intGenStatusMsg" style="margin:0"></span>
+        </div>
+
+        <div id="generatedQuestionsWrap" style="margin-top:18px" hidden></div>
+
+        <div id="adminSimulatorPanel" style="margin-top:18px;padding-top:18px;border-top:1px solid #E2E8F0" hidden>
+          <div class="card-head" style="margin-bottom:12px">
+            <div>
+              <h3 style="margin:0;font-size:15px">Interactive Simulator Preview</h3>
+              <span style="font-size:12.5px;color:#64748B" id="adminSimMeta">Session active</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <label for="adminSimAtsSelect" style="font-size:12px;font-weight:600;color:#475569">Post-Interview ATS:</label>
+              <select id="adminSimAtsSelect" style="padding:6px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px">
+                <option value="greenhouse">Greenhouse</option>
+                <option value="lever">Lever</option>
+                <option value="zoho">Zoho Recruit</option>
+                <option value="workday">Workday</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:12px">
+            <div class="field" style="margin-bottom:0">
+              <label for="adminSimCandName">Candidate Name</label>
+              <input type="text" id="adminSimCandName" value="HR Preview Candidate" placeholder="Candidate Name">
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label for="adminSimCandEmail">Candidate Email</label>
+              <input type="email" id="adminSimCandEmail" value="preview@candidate.io" placeholder="candidate@example.com">
+            </div>
+          </div>
+
+          <div id="adminSimQuestionsBody" class="entries-list"></div>
+
+          <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap">
+            <button type="button" class="btn" id="adminSimCompleteBtn" style="border-radius:8px;padding:10px 18px">Complete Interview &amp; Push ATS Status</button>
+            <span class="msg" id="adminSimStatusMsg" style="margin:0"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head" style="margin-bottom:12px">
+          <div>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">2. Candidate Interview Reports &amp; Analytics</h3>
+            <span style="font-size:13px;color:#64748B">Ranked interview evaluations, profile inspection, and ATS status filter pills</span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="refreshInterviewReportsBtn">Refresh Reports</button>
+        </div>
+
+        <div class="filter-pills" id="intProviderFilterPills" style="margin-top:0;margin-bottom:16px">
+          <button type="button" class="filter-pill active" data-int-ats-filter="ALL">All Providers</button>
+          <button type="button" class="filter-pill" data-int-ats-filter="GREENHOUSE">Greenhouse</button>
+          <button type="button" class="filter-pill" data-int-ats-filter="LEVER">Lever</button>
+          <button type="button" class="filter-pill" data-int-ats-filter="ZOHO">Zoho Recruit</button>
+          <button type="button" class="filter-pill" data-int-ats-filter="WORKDAY">Workday</button>
+        </div>
+
+        <div class="grid-4" style="margin-bottom:16px">
+          <div class="metric-card">
+            <div class="metric-label">Total Interviews</div>
+            <div class="metric-value mono" id="intMetricTotal">0</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Avg Score</div>
+            <div class="metric-value mono" id="intMetricAvg">0%</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Strong Hires</div>
+            <div class="metric-value mono" style="color:var(--success-bright)" id="intMetricStrong">0</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">ATS Updates Sent</div>
+            <div class="metric-value mono" id="intMetricAts">0</div>
+          </div>
+        </div>
+
+        <div class="leaderboard-list">
+          <div id="interviewReportsBody"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 7. PIPELINE, SKILL-GAP & ATS ANALYTICS ─────────────── -->
+    <section class="page-section page-body" id="view-hr-analytics" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>Pipeline, Skill-Gap &amp; ATS Analytics</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Recruitment conversion funnel, AI interview performance, skill-gap trends, voice screening stats, and ATS connector sync metrics.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-sm" id="anSyncAllAtsBtn">Sync All ATS</button>
+          <button type="button" class="btn-secondary btn-sm" id="refreshAnalyticsBtn">Refresh Analytics</button>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:18px">
+        <div class="metric-card">
+          <div class="metric-label">Total Candidate Pool</div>
+          <div class="metric-value mono" id="anPoolTotal">—</div>
+          <div class="metric-sub" id="anPoolSplit">Direct vs. ATS-imported</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">AI Match Qualification Rate</div>
+          <div class="metric-value mono" id="anMatchQualRate">—</div>
+          <div class="metric-sub" id="anMatchQualSub">Strong &amp; Moderate Fit</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Interviews &amp; Avg Score</div>
+          <div class="metric-value mono" id="anInterviewsTotal">—</div>
+          <div class="metric-sub" id="anInterviewAvgSub">Avg evaluation score</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Voice &amp; ATS Syncs</div>
+          <div class="metric-value mono" id="anAtsUpdatesPushed">—</div>
+          <div class="metric-sub" id="anAtsUpdatesSub">ATS updates &amp; voice checks</div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:18px">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <div>
+              <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Stage Conversion Funnel</h3>
+              <span style="font-size:13px;color:#64748B">Sourcing through parsing, AI matching, interviews, and selection</span>
+            </div>
+            <span class="badge badge-admin" id="anSelectionSplitBadge">Selected vs. Hold</span>
+          </div>
+          <div id="anFunnelBars"></div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <div>
+              <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">2. Skill-Gap Trends</h3>
+              <span style="font-size:13px;color:#64748B">Most common missing skills &amp; concept gaps across evaluated candidates</span>
+            </div>
+          </div>
+          <div id="anSkillGapTrends">
+            <p style="font-size:13px;color:var(--text-muted);margin:0">Run AI Candidate Matching or Interview evaluations to inspect skill-gap trends.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <div>
+              <h3 style="font-size:15.5px;font-weight:700;color:#0F172A;margin:0 0 2px">3. Interview Performance by Role &amp; Difficulty</h3>
+              <span style="font-size:12.5px;color:#64748B">Average overall, technical, clarity, and completeness scores</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Role &amp; Difficulty</th>
+                  <th>Runs</th>
+                  <th>Avg Score</th>
+                  <th>Tech / Clarity / Comp</th>
+                  <th>Outcomes</th>
+                </tr>
+              </thead>
+              <tbody id="anRoleDiffTbody">
+                <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading interview analytics…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <div>
+              <h3 style="font-size:15.5px;color:#0F172A;font-weight:700;margin:0 0 2px">4. ATS Connector Breakdown</h3>
+              <span style="font-size:12.5px;color:#64748B">Candidate imports and post-interview status updates per ATS</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Connector</th>
+                  <th>Mode</th>
+                  <th>Candidate Syncs</th>
+                  <th>Interview Updates</th>
+                  <th>Total Events</th>
+                </tr>
+              </thead>
+              <tbody id="anAtsConnectorTbody">
+                <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading connector breakdown…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="msg" id="anAtsSyncMsg" style="margin-top:8px"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 8. FEEDBACK / UAT (MILESTONE 4) ────────────────────── -->
+    <section class="page-section page-body" id="view-hr-feedback" hidden>
+      <div class="matching-header-row">
+        <div>
+          <h1>Feedback &amp; User Acceptance Testing (UAT)</h1>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Collect HR usability ratings (1–5 stars) and track live User Satisfaction Score against the ≥85% Milestone 4 target.</p>
+        </div>
+        <span class="badge-restricted" id="fbTargetBadge">TARGET ≥85%</span>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:18px">
+        <div class="metric-card">
+          <div class="metric-label">User Satisfaction Score</div>
+          <div class="metric-value mono" id="fbSatisfactionPct">0.0%</div>
+          <div class="uat-progress-wrap">
+            <div class="uat-progress-fill" id="fbProgressFill" style="width:0%;background:#2563EB"></div>
+            <div class="uat-target-marker" title="85% UAT Target"></div>
+          </div>
+          <div class="metric-sub" id="fbTargetStatusText" style="margin-top:6px">Milestone 4 target: ≥85.0%</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Average UAT Rating</div>
+          <div class="metric-value mono" id="fbAvgRating">0.0 / 5</div>
+          <div class="metric-sub">(Avg Rating ÷ 5) × 100</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Total UAT Responses</div>
+          <div class="metric-value mono" id="fbTotalResponses">0</div>
+          <div class="metric-sub">Stored in PostgreSQL</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>1. Submit Usability &amp; Satisfaction Rating</h3>
+          </div>
+          <div class="field">
+            <label>Overall Rating (1–5 Stars)</label>
+            <div class="star-rating-group" id="fbStarGroup" role="radiogroup" aria-label="Rating">
+              <button type="button" class="star-btn" data-star="1" aria-label="1 star">★</button>
+              <button type="button" class="star-btn" data-star="2" aria-label="2 stars">★</button>
+              <button type="button" class="star-btn" data-star="3" aria-label="3 stars">★</button>
+              <button type="button" class="star-btn" data-star="4" aria-label="4 stars">★</button>
+              <button type="button" class="star-btn active" data-star="5" aria-label="5 stars">★</button>
+            </div>
+            <span id="fbSelectedRatingLabel" style="margin-left:10px;font-size:13px;font-weight:600;color:#0F172A">5 / 5 Stars</span>
+          </div>
+
+          <div class="field">
+            <label for="fbModuleSelect">Evaluated Module</label>
+            <select id="fbModuleSelect">
+              <option value="Overall Platform">Overall Platform</option>
+              <option value="Resume Screening">Resume Screening</option>
+              <option value="AI Candidate Matching">AI Candidate Matching</option>
+              <option value="Voice Screening">Voice Screening</option>
+              <option value="AI Interview & Reports">AI Interview &amp; Reports</option>
+              <option value="Analytics & ATS">Analytics &amp; ATS</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="fbCommentInput">Comments / Observations (optional)</label>
+            <textarea id="fbCommentInput" rows="3" placeholder="Share usability feedback, parsing speed observations, or workflow suggestions…"></textarea>
+          </div>
+
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn" id="fbSubmitBtn">Submit Feedback</button>
+            <span class="msg" id="fbSubmitMsg" style="margin:0"></span>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-head">
+            <h3>2. Recent UAT Feedback Submissions</h3>
+            <button type="button" class="btn-secondary btn-sm" id="fbRefreshBtn">Refresh</button>
+          </div>
+          <div class="activity-list" id="fbRecentList">
+            <div class="skeleton" style="height:44px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div><!-- /main-content -->
+</div><!-- /app-layout -->
+
+<script src="js/auth.js?v=7"></script>
+<script src="js/hr.js?v=2"></script>
+<script src="js/milestone3_admin.js?v=13"></script>
+</body>
+</html>

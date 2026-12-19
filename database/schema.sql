@@ -7,7 +7,9 @@ create table if not exists public.users (
   full_name text not null default '',
   email text not null unique,
   password_hash text not null,
-  role text not null default 'candidate' check (role in ('candidate','admin')),
+  role text not null default 'candidate' check (role in ('candidate','hr_manager','admin')),
+  is_active boolean not null default true,
+  last_active_at timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -19,7 +21,7 @@ create table if not exists public.profiles (
   full_name text not null default '',
   email text not null,
   phone text,
-  role text not null default 'candidate' check (role in ('candidate','admin')),
+  role text not null default 'candidate' check (role in ('candidate','hr_manager','admin')),
   linkedin_url text,
   github_url text,
   portfolio_url text,
@@ -86,6 +88,7 @@ create table if not exists public.resumes (
   extracted_text text,
   parsed_data jsonb,
   error_message text,
+  parse_duration_ms integer,
   created_at timestamptz not null default now(),
   parsed_at timestamptz
 );
@@ -142,7 +145,7 @@ as $$
     select 1
     from public.profiles
     where id = auth.uid()
-      and role = 'admin'
+      and role in ('admin', 'hr_manager')
   );
 $$;
 
@@ -260,3 +263,53 @@ create table if not exists public.ats_sync_logs (
 
 create index if not exists idx_ats_sync_logs_provider on public.ats_sync_logs(provider);
 create index if not exists idx_ats_sync_logs_created on public.ats_sync_logs(created_at desc);
+
+
+-- =====================================================================
+-- Recruitment Copilot - Milestone 4 schema (Voice Screening & Feedback)
+-- =====================================================================
+
+alter table public.profiles add column if not exists voice_score numeric(5,2);
+alter table public.profiles add column if not exists voice_transcript text;
+alter table public.profiles add column if not exists final_score numeric(5,2);
+
+create table if not exists public.voice_screenings (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid references public.users(id) on delete set null,
+  candidate_name text not null default '',
+  candidate_email text not null default '',
+  job_role text not null default '',
+  expected_keywords jsonb not null default '[]'::jsonb,
+  matched_keywords jsonb not null default '[]'::jsonb,
+  missing_keywords jsonb not null default '[]'::jsonb,
+  transcript text not null default '',
+  word_count integer not null default 0,
+  fluency_bonus numeric(5,2) not null default 0,
+  voice_score numeric(5,2) not null default 0,
+  resume_score numeric(5,2) not null default 0,
+  final_score numeric(5,2) not null default 0,
+  engine text not null default 'fallback',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_voice_screenings_candidate on public.voice_screenings(candidate_id);
+create index if not exists idx_voice_screenings_created on public.voice_screenings(created_at desc);
+
+create table if not exists public.feedback_uat (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.users(id) on delete set null,
+  user_email text not null default '',
+  user_role text not null default 'hr_manager',
+  rating integer not null check (rating between 1 and 5),
+  comment text not null default '',
+  module text not null default 'Overall Platform',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_feedback_uat_created on public.feedback_uat(created_at desc);
+
+create table if not exists public.system_settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);

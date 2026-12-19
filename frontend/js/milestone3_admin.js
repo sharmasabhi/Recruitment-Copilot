@@ -263,7 +263,8 @@
         renderGeneratedQuestions(fresh);
       }
 
-      const session = await apiFetch('/api/interview/start', {
+      const ats_provider = document.getElementById('adminSimAtsSelect')?.value || 'greenhouse';
+      const session = await apiFetch('/api/interview/start-interview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -274,6 +275,7 @@
           questions: interviewSpec.questions,
           candidate_name,
           candidate_email,
+          ats_provider,
         }),
       });
       renderAdminSimulator(session);
@@ -295,12 +297,13 @@
     btn.disabled = true;
     btn.textContent = 'Finalizing & Updating ATS…';
     try {
-      const report = await apiFetch('/api/interview/complete', {
+      const report = await apiFetch('/api/interview/final-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: activeAdminSession.session_id, ats_provider }),
       });
-      setMsg('adminSimStatusMsg', `Report saved (${report['Overall Score']}% · ${report.Recommendation}) and pushed to ${ats_provider.toUpperCase()}.`);
+      const pushedLabel = report.ats_update?.ats_status || report.Recommendation;
+      setMsg('adminSimStatusMsg', `Report saved (${report['Overall Score']}% · ${pushedLabel}) and pushed to ${ats_provider.toUpperCase()}.`);
       activeAdminSession = null;
       await loadAdminInterviewReports();
       if (window.loadAdminAtsTab) window.loadAdminAtsTab();
@@ -378,6 +381,13 @@
 
   const DELETE_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
 
+  function normalizeAtsFilter(raw) {
+    const val = String(raw || '').trim().toUpperCase();
+    if (!val || val === 'ALL') return 'ALL';
+    if (val === 'ZOHO RECRUIT') return 'ZOHO';
+    return val;
+  }
+
   window.activeInterviewAtsFilter = 'ALL';
 
   function filterInterviewReportsByProvider(reports, providerFilter = window.activeInterviewAtsFilter) {
@@ -429,15 +439,13 @@
       const fitCls = rec === 'Strong Hire' ? 'fit-strong' : (rec === 'Hire' ? 'fit-moderate' : 'fit-low');
       const matched = (r.matched_concepts || []).slice(0, 4).map(c => `<span class="skill-tag-match">&#x2713; ${escapeHtml(c)}</span>`).join('');
       const missing = (r.missing_concepts || []).slice(0, 3).map(c => `<span class="skill-tag-miss">&#x2715; ${escapeHtml(c)}</span>`).join('');
-      const hasProfile = Boolean(r.candidate_id || (r.candidate_email && !String(r.candidate_email).endsWith('@candidate.io')));
-
+      const hasProfileInspect = typeof window.openCandidateProfileByIdOrEmail === 'function';
+      const canInspect = hasProfileInspect && (r.candidate_id || r.candidate_email);
       return `
         <div class="leaderboard-row leaderboard-row-interview" data-report-row="${escapeHtml(r.report_id)}" data-report-ats="${escapeHtml(String(r.ats_provider || 'GREENHOUSE').toUpperCase())}">
           <div class="lb-rank">#${idx + 1}</div>
           <div>
-            <div class="lb-name">
-              <a href="#" data-inspect-cand-id="${escapeHtml(r.candidate_id || '')}" data-inspect-cand-email="${escapeHtml(r.candidate_email || '')}" data-inspect-cand-name="${escapeHtml(r.Candidate || 'Candidate')}" style="color:inherit;text-decoration:none;border-bottom:1px dashed #CBD5E1" title="Inspect candidate profile">${escapeHtml(r.Candidate)}</a>
-            </div>
+            <div class="lb-name">${escapeHtml(r.Candidate)}</div>
             <div class="lb-sub">${escapeHtml(r.candidate_email || r['Job Role'])} • ${escapeHtml(r['Job Role'])} (${escapeHtml(r.Difficulty)})</div>
           </div>
           <div>
@@ -452,7 +460,7 @@
           </div>
           <div class="lb-skills-wrap">${matched}${missing}</div>
           <div class="lb-action-group">
-            ${hasProfile ? `<button type="button" class="btn-secondary btn-sm" data-inspect-cand-id="${escapeHtml(r.candidate_id || '')}" data-inspect-cand-email="${escapeHtml(r.candidate_email || '')}" data-inspect-cand-name="${escapeHtml(r.Candidate || 'Candidate')}" style="height:36px;padding:0 12px">Inspect Profile</button>` : ''}
+            ${canInspect ? `<button type="button" class="btn-secondary btn-sm" data-inspect-int-cid="${escapeHtml(r.candidate_id || '')}" data-inspect-int-email="${escapeHtml(r.candidate_email || '')}" data-inspect-int-name="${escapeHtml(r.Candidate || 'Candidate')}">Inspect Profile</button>` : ''}
             <button type="button" class="lb-action-btn" data-open-int-report="${escapeHtml(r.report_id)}">View Interview Report</button>
             <button type="button" class="btn-delete btn-delete-report" data-delete-int-report="${escapeHtml(r.report_id)}" title="Delete report and candidate profile">${DELETE_ICON_SVG} Delete</button>
           </div>
@@ -460,16 +468,13 @@
       `;
     }).join('');
 
-    body.querySelectorAll('[data-inspect-cand-id]').forEach(el => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (typeof window.openCandidateProfileByIdOrEmail === 'function') {
-          window.openCandidateProfileByIdOrEmail(
-            el.dataset.inspectCandId,
-            el.dataset.inspectCandEmail,
-            el.dataset.inspectCandName,
-          );
-        }
+    body.querySelectorAll('button[data-inspect-int-cid]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        window.openCandidateProfileByIdOrEmail?.(
+          btn.dataset.inspectIntCid,
+          btn.dataset.inspectIntEmail,
+          btn.dataset.inspectIntName,
+        );
       });
     });
 
@@ -575,229 +580,5 @@
 
   document.getElementById('refreshInterviewReportsBtn')?.addEventListener('click', loadAdminInterviewReports);
 
-  // ── ATS INTEGRATIONS TAB ──────────────────────────────────────────────────
-  window.activeAtsFilter = 'ALL';
-
-  const ATS_FILTER_LABELS = {
-    ALL: 'All Providers',
-    GREENHOUSE: 'Greenhouse Only',
-    LEVER: 'Lever Only',
-    ZOHO: 'Zoho Recruit Only',
-    WORKDAY: 'Workday Only',
-  };
-
-  function normalizeAtsFilter(raw) {
-    const clean = String(raw || '').trim().toUpperCase();
-    if (!clean || clean === 'ALL') return 'ALL';
-    if (clean === 'ZOHO RECRUIT') return 'ZOHO';
-    if (['GREENHOUSE', 'LEVER', 'ZOHO', 'WORKDAY'].includes(clean)) return clean;
-    return 'ALL';
-  }
-
-  function updateAtsFilterPillsUi() {
-    const active = normalizeAtsFilter(window.activeAtsFilter);
-    window.activeAtsFilter = active;
-    setText('atsActiveFilterBadge', `Showing: ${ATS_FILTER_LABELS[active] || 'All Providers'}`);
-
-    document.querySelectorAll('#atsFilterPills .filter-pill').forEach(pill => {
-      const isMatch = normalizeAtsFilter(pill.dataset.atsFilter) === active;
-      pill.classList.toggle('active', isMatch);
-    });
-
-    document.querySelectorAll('#atsProvidersGrid .metric-card').forEach(card => {
-      const cardProv = normalizeAtsFilter(card.dataset.atsProvider);
-      const isHighlighted = active !== 'ALL' && cardProv === active;
-      card.style.borderColor = isHighlighted ? '#2563EB' : '';
-      card.style.boxShadow = isHighlighted ? '0 0 0 2px rgba(37, 99, 235, 0.14)' : '';
-    });
-  }
-
-  function renderAtsProviders(providers) {
-    const grid = document.getElementById('atsProvidersGrid');
-    if (!grid) return;
-    const active = normalizeAtsFilter(window.activeAtsFilter);
-
-    grid.innerHTML = (providers || []).map(p => {
-      const isSelected = active !== 'ALL' && normalizeAtsFilter(p.provider) === active;
-      return `
-        <div class="metric-card" data-ats-provider="${escapeHtml(String(p.provider || '').toUpperCase())}" style="${isSelected ? 'border-color:#2563EB;box-shadow:0 0 0 2px rgba(37,99,235,0.14)' : ''}">
-          <div class="metric-top">
-            <strong style="font-size:15px;color:#0F172A">${escapeHtml(p.display_name)}</strong>
-            <span class="badge ${p.is_live ? 'badge-ok' : 'badge-admin'}">${escapeHtml(p.mode)}</span>
-          </div>
-          <div>
-            <div class="metric-value mono">${p.synced_count ?? 0}</div>
-            <div class="metric-sub">Sync &amp; interview events</div>
-          </div>
-          <button type="button" class="btn btn-sm" data-ats-sync="${escapeHtml(p.provider)}" style="width:100%">Sync Candidates</button>
-        </div>
-      `;
-    }).join('');
-
-    grid.querySelectorAll('button[data-ats-sync]').forEach(btn => {
-      btn.addEventListener('click', () => syncProvider(btn.dataset.atsSync, btn));
-    });
-  }
-
-  function renderAtsSyncedCandidates(candidates) {
-    const tbody = document.getElementById('atsSyncedCandidatesTbody');
-    if (!tbody) return;
-    const active = normalizeAtsFilter(window.activeAtsFilter);
-    const filtered = (candidates || []).filter(c => (
-      active === 'ALL' || String(c.provider || '').trim().toUpperCase() === active
-    ));
-
-    setText('atsSyncedCountBadge', `${filtered.length} candidate${filtered.length === 1 ? '' : 's'}`);
-
-    if (!filtered.length) {
-      const scope = active === 'ALL' ? 'any ATS provider' : active;
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">No synced candidates found for ${escapeHtml(scope)} yet. Click "Sync Candidates" above to import.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = filtered.map(c => {
-      const skillChips = (c.skills || []).slice(0, 6).map(s => `<span class="skill-chip">${escapeHtml(s)}</span>`).join('');
-      const stLower = String(c.status || '').toLowerCase();
-      const badgeCls = stLower === 'imported' ? 'badge-ok' : 'badge-admin';
-      return `
-        <tr data-ats-row-provider="${escapeHtml(String(c.provider || '').toUpperCase())}">
-          <td><span class="badge badge-admin">${escapeHtml(String(c.provider || '').toUpperCase())}</span></td>
-          <td>
-            <strong>${c.candidate_id || c.email ? `<a href="#" data-ats-inspect-id="${escapeHtml(c.candidate_id || '')}" data-ats-inspect-email="${escapeHtml(c.email || '')}" data-ats-inspect-name="${escapeHtml(c.name || 'Candidate')}" style="color:inherit;text-decoration:none;border-bottom:1px dashed #CBD5E1">${escapeHtml(c.name || '—')}</a>` : escapeHtml(c.name || '—')}</strong>
-            ${c.email ? `<div style="font-size:12px;color:var(--text-muted)">${escapeHtml(c.email)}</div>` : ''}
-          </td>
-          <td style="font-size:13px;color:#0F172A;font-weight:500">${escapeHtml(c.role || 'Candidate')}</td>
-          <td><div class="chip-group">${skillChips || '<span style="font-size:12px;color:var(--text-muted)">—</span>'}</div></td>
-          <td><span class="badge ${badgeCls}">${escapeHtml(c.status || 'Synced')}</span></td>
-          <td style="font-size:12.5px;color:var(--text-muted);white-space:nowrap">${c.synced_at ? formatDateTime(c.synced_at) : 'Just now'}</td>
-        </tr>
-      `;
-    }).join('');
-
-    tbody.querySelectorAll('[data-ats-inspect-id]').forEach(el => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (typeof window.openCandidateProfileByIdOrEmail === 'function') {
-          window.openCandidateProfileByIdOrEmail(
-            el.dataset.atsInspectId,
-            el.dataset.atsInspectEmail,
-            el.dataset.atsInspectName,
-          );
-        }
-      });
-    });
-  }
-
-  function renderAtsLogs(logs) {
-    const tbody = document.getElementById('atsLogsTbody');
-    if (!tbody) return;
-    const active = normalizeAtsFilter(window.activeAtsFilter);
-    const filtered = (logs || []).filter(log => (
-      active === 'ALL' || String(log.provider || '').trim().toUpperCase() === active
-    ));
-
-    if (!filtered.length) {
-      const scope = active === 'ALL' ? 'any ATS provider' : active;
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">No ATS sync or status update logs yet for ${escapeHtml(scope)}.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = filtered.map(log => `
-      <tr data-ats-log-provider="${escapeHtml(String(log.provider || '').toUpperCase())}">
-        <td style="font-size:12.5px;color:var(--text-muted);white-space:nowrap">${formatDateTime(log.created_at)}</td>
-        <td><span class="badge badge-admin">${escapeHtml(String(log.provider || '').toUpperCase())}</span></td>
-        <td style="font-weight:600;color:#0F172A">${escapeHtml(log.action)}</td>
-        <td>
-          <strong>${escapeHtml(log.candidate_name || '—')}</strong>
-          ${log.candidate_email ? `<div style="font-size:12px;color:var(--text-muted)">${escapeHtml(log.candidate_email)}</div>` : ''}
-        </td>
-        <td style="font-size:13px">${escapeHtml(log.status_pushed || '—')}</td>
-        <td><span class="badge ${log.result === 'success' ? 'badge-ok' : 'badge-err'}">${escapeHtml(log.result)} · ${escapeHtml(log.mode || 'sandbox')}</span></td>
-      </tr>
-    `).join('');
-  }
-
-  async function syncProvider(provider, triggerBtn = null) {
-    const nextFilter = normalizeAtsFilter(provider);
-    window.activeAtsFilter = nextFilter;
-    updateAtsFilterPillsUi();
-
-    if (triggerBtn) {
-      triggerBtn.disabled = true;
-      triggerBtn.textContent = 'Syncing…';
-    }
-    setMsg('atsSyncStatusMsg', `Synchronizing candidates from ${provider.toUpperCase()}…`);
-    try {
-      const res = await apiFetch(`/api/ats/sync/${encodeURIComponent(provider)}`, { method: 'POST' });
-      window.activeAtsFilter = normalizeAtsFilter(res.active_filter || provider);
-      updateAtsFilterPillsUi();
-
-      if (Array.isArray(res.providers_status)) {
-        renderAtsProviders(res.providers_status);
-      }
-      if (Array.isArray(res.synced_candidates)) {
-        renderAtsSyncedCandidates(res.synced_candidates);
-      }
-
-      setMsg(
-        'atsSyncStatusMsg',
-        `Synced ${res.total_fetched} record(s) from ${provider.toUpperCase()}: ${res.total_imported} newly imported, ${res.total_skipped_duplicates} duplicate(s) skipped.`
-      );
-      if (typeof loaded === 'object') {
-        loaded.dashboard = false;
-        loaded.candidates = false;
-        if (typeof loadOverview === 'function') loadOverview();
-      }
-      await loadAdminAtsTab(window.activeAtsFilter, res.synced_candidates);
-    } catch (err) {
-      setMsg('atsSyncStatusMsg', err.message || 'ATS sync failed.', true);
-    } finally {
-      if (triggerBtn) {
-        triggerBtn.disabled = false;
-        triggerBtn.textContent = provider === 'all' ? 'Sync All ATS' : 'Sync Candidates';
-      }
-    }
-  }
-
-  async function loadAdminAtsTab(filterOverride = null, immediateCandidates = null) {
-    const grid = document.getElementById('atsProvidersGrid');
-    const tbody = document.getElementById('atsLogsTbody');
-    if (!grid || !tbody) return;
-
-    if (filterOverride !== null && filterOverride !== undefined && typeof filterOverride !== 'object') {
-      window.activeAtsFilter = normalizeAtsFilter(filterOverride);
-    }
-    updateAtsFilterPillsUi();
-
-    const active = window.activeAtsFilter;
-    const providerQuery = active === 'ALL' ? 'all' : active.toLowerCase();
-
-    try {
-      const data = await apiFetch(`/api/ats/overview?provider=${encodeURIComponent(providerQuery)}&limit=50`);
-      const providers = data.providers || [];
-      const logs = data.logs || [];
-      const synced = Array.isArray(immediateCandidates) && immediateCandidates.length
-        ? immediateCandidates
-        : (data.synced_candidates || []);
-
-      renderAtsProviders(providers);
-      renderAtsSyncedCandidates(synced);
-      renderAtsLogs(logs);
-    } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger)">Failed to load ATS logs: ${escapeHtml(err.message)}</td></tr>`;
-    }
-  }
-
-  document.querySelectorAll('#atsFilterPills .filter-pill').forEach(pill => {
-    pill.addEventListener('click', () => {
-      window.activeAtsFilter = normalizeAtsFilter(pill.dataset.atsFilter);
-      loadAdminAtsTab(window.activeAtsFilter);
-    });
-  });
-
-  document.getElementById('syncAllAtsBtn')?.addEventListener('click', (e) => syncProvider('all', e.currentTarget));
-  document.getElementById('refreshAtsLogsBtn')?.addEventListener('click', () => loadAdminAtsTab(window.activeAtsFilter));
-
   window.loadAdminInterviewTab = loadAdminInterviewReports;
-  window.loadAdminAtsTab = loadAdminAtsTab;
 })();

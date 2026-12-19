@@ -20,6 +20,12 @@ from interview.simulator import (
 router = APIRouter(prefix="/api/interview", tags=["interview"])
 
 
+def _require_admin_or_candidate(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") not in {"admin", "hr_manager", "candidate"}:
+        raise HTTPException(status_code=403, detail="Authenticated platform role required.")
+    return current_user
+
+
 class GenerateQuestionsRequest(BaseModel):
     role: str = Field(..., min_length=1, max_length=120)
     difficulty: str = Field(default="Medium", max_length=20)
@@ -27,6 +33,7 @@ class GenerateQuestionsRequest(BaseModel):
     count: int = Field(default=5)
     questions: list[dict[str, Any]] | None = Field(default=None)
     engine: str | None = Field(default=None, max_length=60)
+    ats_provider: str | None = Field(default=None, max_length=40)
 
     @field_validator("count", mode="before")
     @classmethod
@@ -44,6 +51,7 @@ class StartInterviewRequest(BaseModel):
     count: int = Field(default=5)
     questions: list[dict[str, Any]] | None = Field(default=None)
     engine: str | None = Field(default=None, max_length=60)
+    ats_provider: str | None = Field(default=None, max_length=40)
 
     @field_validator("count", mode="before")
     @classmethod
@@ -63,7 +71,7 @@ class CompleteInterviewRequest(BaseModel):
 
 
 @router.post("/generate-questions")
-def api_generate_questions(body: GenerateQuestionsRequest, _user: dict = Depends(get_current_user)):
+def api_generate_questions(body: GenerateQuestionsRequest, _user: dict = Depends(_require_admin_or_candidate)):
     return generate_questions(
         role=body.role,
         difficulty=body.difficulty,
@@ -73,8 +81,9 @@ def api_generate_questions(body: GenerateQuestionsRequest, _user: dict = Depends
 
 
 @router.post("/start")
-def api_start_interview(body: StartInterviewRequest, current_user: dict = Depends(get_current_user)):
-    is_admin = current_user.get("role") == "admin"
+@router.post("/start-interview")
+def api_start_interview(body: StartInterviewRequest, current_user: dict = Depends(_require_admin_or_candidate)):
+    is_admin = current_user.get("role") in {"admin", "hr_manager"}
     if is_admin:
         cand_id = body.candidate_id
         cand_name = body.candidate_name.strip() or "HR Preview Candidate"
@@ -95,11 +104,12 @@ def api_start_interview(body: StartInterviewRequest, current_user: dict = Depend
         created_by=current_user.get("email") or current_user.get("id"),
         questions=body.questions,
         engine=body.engine,
+        ats_provider=body.ats_provider,
     )
 
 
 @router.post("/submit-answer")
-def api_submit_answer(body: SubmitAnswerRequest, current_user: dict = Depends(get_current_user)):
+def api_submit_answer(body: SubmitAnswerRequest, current_user: dict = Depends(_require_admin_or_candidate)):
     try:
         return submit_answer(
             session_id=body.session_id,
@@ -116,7 +126,8 @@ def api_submit_answer(body: SubmitAnswerRequest, current_user: dict = Depends(ge
 
 
 @router.post("/complete")
-def api_complete_interview(body: CompleteInterviewRequest, current_user: dict = Depends(get_current_user)):
+@router.post("/final-report")
+def api_complete_interview(body: CompleteInterviewRequest, current_user: dict = Depends(_require_admin_or_candidate)):
     try:
         return complete_session(
             session_id=body.session_id,
@@ -135,9 +146,9 @@ def api_complete_interview(body: CompleteInterviewRequest, current_user: dict = 
 def api_list_reports(
     provider: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(_require_admin_or_candidate),
 ):
-    is_admin = current_user.get("role") == "admin"
+    is_admin = current_user.get("role") in {"admin", "hr_manager"}
     cid = None if is_admin else current_user["id"]
     reports = list_reports(candidate_id=cid, provider=provider, limit=limit)
     analytics = get_interview_analytics(candidate_id=cid, provider=provider)
@@ -150,8 +161,8 @@ def api_list_reports(
 @router.get("/analytics")
 def api_interview_analytics(
     provider: str | None = Query(default=None),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(_require_admin_or_candidate),
 ):
-    is_admin = current_user.get("role") == "admin"
+    is_admin = current_user.get("role") in {"admin", "hr_manager"}
     cid = None if is_admin else current_user["id"]
     return get_interview_analytics(candidate_id=cid, provider=provider)

@@ -9,7 +9,7 @@ from typing import Any
 def _recommendation_for_score(score: float) -> str:
     if score >= 80.0:
         return "Strong Hire"
-    if score >= 60.0:
+    if score >= 70.0:
         return "Hire"
     return "Hold"
 
