@@ -158,3 +158,50 @@ def evaluate_answer(
         "feedback": feedback,
         "engine": "rubric-semantic-evaluator",
     }
+
+
+def evaluate_mcq_answer(candidate_answer: str, question_obj: dict[str, Any]) -> dict[str, Any]:
+    """Deterministically grade an A/B/C/D multiple-choice selection against correct_option."""
+    raw = (candidate_answer or "").strip().upper()
+    selected = ""
+    if raw in {"A", "B", "C", "D"}:
+        selected = raw
+    else:
+        match = re.match(r"^\s*([A-D])(?:\b|[).:\s])", raw)
+        if match:
+            selected = match.group(1)
+
+    correct = str(question_obj.get("correct_option") or "").strip().upper()
+    explanation = str(question_obj.get("explanation") or "").strip()
+    concepts = [str(c).strip() for c in (question_obj.get("expected_concepts") or []) if str(c).strip()]
+
+    is_correct = bool(selected and correct and selected == correct)
+    score = 100.0 if is_correct else 0.0
+    if is_correct:
+        feedback = f"Correct ({correct}). {explanation}".strip()
+        matched = concepts
+        missing: list[str] = []
+    elif not selected:
+        feedback = f"No option selected (correct answer: {correct}). {explanation}".strip()
+        matched = []
+        missing = concepts
+    else:
+        feedback = f"Incorrect (selected {selected}, correct answer: {correct}). {explanation}".strip()
+        matched = []
+        missing = concepts
+
+    return {
+        "question_type": "mcq",
+        "score": score,
+        "technical_accuracy": score,
+        "clarity": score,
+        "completeness": score,
+        "is_correct": is_correct,
+        "selected_option": selected or None,
+        "correct_option": correct,
+        "explanation": explanation,
+        "matched_concepts": matched,
+        "missing_concepts": missing,
+        "feedback": feedback,
+        "engine": "deterministic-mcq-grader",
+    }

@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import urllib.request
 from typing import Any
 
 from matching.normalizer import normalize_skills
+from interview.mcq_bank import get_mcq_questions
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +24,18 @@ SUPPORTED_ROLES = [
 ]
 
 VALID_DIFFICULTIES = ("Easy", "Medium", "Hard")
+VALID_QUESTION_TYPES = ("open_ended", "mcq", "mixed")
 MIN_QUESTIONS = 1
 MAX_QUESTIONS = 10
+
+
+def normalize_question_type(raw: str | None) -> str:
+    clean = (raw or "open_ended").strip().lower().replace("-", "_").replace(" ", "_")
+    if clean in {"mcq", "multiple_choice"}:
+        return "mcq"
+    if clean == "mixed":
+        return "mixed"
+    return "open_ended"
 
 _QUESTION_BANK: dict[str, dict[str, list[dict[str, Any]]]] = {
     "Data Scientist": {
@@ -996,15 +1008,15 @@ def _resolve_role(role: str) -> str:
     low = clean.lower()
     if "data" in low and "scien" in low:
         return "Data Scientist"
-    if "backend" in low or "api" in low:
+    if re.search(r"\bbackend\b", low):
         return "Backend Developer"
-    if "cloud" in low:
+    if re.search(r"\bcloud\b", low):
         return "Cloud Engineer"
-    if "ai" in low or "llm" in low or "ml" in low:
+    if re.search(r"\b(ai|llm|ml)\b", low):
         return "AI Engineer"
-    if "analyst" in low or "business" in low:
+    if re.search(r"\bbusiness\s+analyst\b", low):
         return "Business Analyst"
-    if "devops" in low or "sre" in low or "platform" in low:
+    if re.search(r"\bdevops\b", low) or re.search(r"\bsre\b", low):
         return "DevOps Engineer"
     return clean
 
@@ -1014,17 +1026,40 @@ def _normalize_difficulty(difficulty: str | None) -> str:
     return d if d in VALID_DIFFICULTIES else "Medium"
 
 
-def _gpt4o_generate(role: str, difficulty: str, skills: list[str], count: int) -> list[dict[str, Any]] | None:
+def _gpt4o_generate(
+    role: str,
+    difficulty: str,
+    skills: list[str],
+    count: int,
+    question_type: str = "open_ended",
+) -> list[dict[str, Any]] | None:
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
         return None
 
     skill_hint = f" Focus especially on these skills: {', '.join(skills)}." if skills else ""
+    if question_type == "mcq":
+        format_instr = (
+            "Each item MUST be a multiple-choice question with keys: "
+            "'id' (1-based int), 'question_type': 'mcq', 'question' (string), 'category' (short string), "
+            "'options' (object with keys 'A', 'B', 'C', 'D'), 'correct_option' ('A'|'B'|'C'|'D'), "
+            "'explanation' (1 concise sentence), 'expected_concepts' (list of 2-4 concise tags)."
+        )
+    elif question_type == "mixed":
+        format_instr = (
+            "Include roughly half 'mcq' items (with 'options' A-D, 'correct_option', 'explanation') "
+            "and half 'open_ended' items (with 'expected_concepts' list of 3-5 concept strings). "
+            "Include 'question_type' ('mcq' or 'open_ended') on every item."
+        )
+    else:
+        format_instr = (
+            "Each item must have keys: 'id' (1-based int), 'question' (string), 'category' (short string), "
+            "'expected_concepts' (list of 3-5 concise concept strings)."
+        )
+
     prompt = (
         f"Generate exactly {count} {difficulty}-level technical interview questions for a {role} candidate.{skill_hint} "
-        "Return strict JSON with key 'questions' containing a list of objects, each with keys: "
-        "'id' (1-based int), 'question' (string), 'category' (short string), "
-        "'expected_concepts' (list of 3-5 concise concept strings)."
+        f"Return strict JSON with key 'questions' containing a list of objects. {format_instr}"
     )
     payload = {
         "model": os.getenv("OPENAI_MODEL", "gpt-4o"),
@@ -1055,15 +1090,27 @@ def _gpt4o_generate(role: str, difficulty: str, skills: list[str], count: int) -
         formatted: list[dict[str, Any]] = []
         for idx, item in enumerate(raw_qs[:count], start=1):
             cat = str(item.get("category") or "Technical").strip()
-            formatted.append({
+            q_kind = normalize_question_type(item.get("question_type") or ("mcq" if item.get("options") else question_type))
+            entry: dict[str, Any] = {
                 "id": idx,
+                "question_type": "mcq" if q_kind == "mcq" else "open_ended",
                 "question": str(item.get("question") or "").strip(),
                 "role": role,
                 "difficulty": difficulty,
                 "category": cat,
                 "topic": cat,
                 "expected_concepts": [str(c).strip() for c in (item.get("expected_concepts") or []) if str(c).strip()][:6],
-            })
+            }
+            if entry["question_type"] == "mcq":
+                raw_opts = item.get("options") or {}
+                opts = {k: str(raw_opts.get(k) or "").strip() for k in ("A", "B", "C", "D")}
+                corr = str(item.get("correct_option") or "A").strip().upper()
+                if not all(opts.values()) or corr not in ("A", "B", "C", "D"):
+                    continue
+                entry["options"] = opts
+                entry["correct_option"] = corr
+                entry["explanation"] = str(item.get("explanation") or "").strip()
+            formatted.append(entry)
         valid = [q for q in formatted if q["question"]]
         return valid if len(valid) >= count else None
     except Exception as exc:
@@ -1102,34 +1149,17 @@ def _custom_role_questions(role: str, difficulty: str, skills: list[str], count:
     return out
 
 
-def generate_questions(
-    role: str,
-    difficulty: str = "Medium",
-    skills: list[str] | None = None,
-    count: int = 5,
-) -> dict[str, Any]:
-    """Generate 1 to 10 unique role- and difficulty-specific interview questions."""
-    resolved_role = _resolve_role(role)
-    norm_diff = _normalize_difficulty(difficulty)
-    norm_skills = normalize_skills(skills or [])
-    safe_count = clamp_question_count(count)
-
-    gpt_qs = _gpt4o_generate(resolved_role, norm_diff, norm_skills, safe_count)
-    if gpt_qs:
-        return {
-            "role": resolved_role,
-            "difficulty": norm_diff,
-            "count": len(gpt_qs),
-            "engine": "gpt-4o",
-            "questions": gpt_qs,
-        }
-
+def _generate_open_ended_fallback(
+    resolved_role: str,
+    norm_diff: str,
+    norm_skills: list[str],
+    safe_count: int,
+) -> list[dict[str, Any]]:
     role_bank = _QUESTION_BANK.get(resolved_role)
     if role_bank:
         pool: list[dict[str, Any]] = list(role_bank.get(norm_diff) or role_bank["Medium"])
         seen_q = {item["question"] for item in pool}
 
-        # Supplement from cross-difficulty questions if ever below safe_count.
         if len(pool) < safe_count:
             for alt_diff in VALID_DIFFICULTIES:
                 for item in role_bank.get(alt_diff, []):
@@ -1142,9 +1172,10 @@ def generate_questions(
                     break
 
         selected = pool[:safe_count]
-        questions = [
+        return [
             {
                 "id": idx,
+                "question_type": "open_ended",
                 "question": item["question"],
                 "role": resolved_role,
                 "difficulty": norm_diff,
@@ -1154,12 +1185,63 @@ def generate_questions(
             }
             for idx, item in enumerate(selected, start=1)
         ]
+
+    questions = _custom_role_questions(resolved_role, norm_diff, norm_skills, safe_count)
+    for q in questions:
+        q["question_type"] = "open_ended"
+    return questions
+
+
+def generate_questions(
+    role: str,
+    difficulty: str = "Medium",
+    skills: list[str] | None = None,
+    count: int = 5,
+    question_type: str = "open_ended",
+) -> dict[str, Any]:
+    """Generate 1 to 10 unique role- and difficulty-specific open-ended, MCQ, or mixed questions."""
+    resolved_role = _resolve_role(role)
+    norm_diff = _normalize_difficulty(difficulty)
+    norm_skills = normalize_skills(skills or [])
+    safe_count = clamp_question_count(count)
+    norm_type = normalize_question_type(question_type)
+
+    gpt_qs = _gpt4o_generate(resolved_role, norm_diff, norm_skills, safe_count, question_type=norm_type)
+    if gpt_qs:
+        return {
+            "role": resolved_role,
+            "difficulty": norm_diff,
+            "question_type": norm_type,
+            "count": len(gpt_qs),
+            "engine": "gpt-4o",
+            "questions": gpt_qs,
+        }
+
+    if norm_type == "mcq":
+        questions = get_mcq_questions(resolved_role, norm_diff, norm_skills, safe_count)
+    elif norm_type == "mixed":
+        mcq_cnt = (safe_count + 1) // 2
+        open_cnt = safe_count - mcq_cnt
+        mcqs = get_mcq_questions(resolved_role, norm_diff, norm_skills, mcq_cnt)
+        opens = _generate_open_ended_fallback(resolved_role, norm_diff, norm_skills, max(open_cnt, 1))[:open_cnt]
+        mixed: list[dict[str, Any]] = []
+        for idx in range(max(len(mcqs), len(opens))):
+            if idx < len(mcqs):
+                mixed.append(mcqs[idx])
+            if idx < len(opens):
+                mixed.append(opens[idx])
+        questions = []
+        for pos, item in enumerate(mixed[:safe_count], start=1):
+            copy_item = dict(item)
+            copy_item["id"] = pos
+            questions.append(copy_item)
     else:
-        questions = _custom_role_questions(resolved_role, norm_diff, norm_skills, safe_count)
+        questions = _generate_open_ended_fallback(resolved_role, norm_diff, norm_skills, safe_count)
 
     return {
         "role": resolved_role,
         "difficulty": norm_diff,
+        "question_type": norm_type,
         "count": len(questions),
         "engine": "builtin-rubric-fallback",
         "questions": questions,

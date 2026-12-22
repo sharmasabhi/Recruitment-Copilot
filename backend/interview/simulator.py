@@ -13,12 +13,13 @@ from ats.sync import (
     resolve_candidate_ats_provider,
 )
 from interview.db_store import ensure_milestone3_tables
-from interview.evaluator import evaluate_answer
+from interview.evaluator import evaluate_answer, evaluate_mcq_answer
 from interview.question_generator import (
     _normalize_difficulty,
     _resolve_role,
     clamp_question_count,
     generate_questions,
+    normalize_question_type,
 )
 from interview.report import build_interview_report
 
@@ -55,15 +56,22 @@ def _normalize_pregenerated_questions(
             for c in (item.get("expected_concepts") or [])
             if str(c).strip()
         ][:8]
-        cleaned.append({
+        q_kind = normalize_question_type(item.get("question_type") or ("mcq" if item.get("options") else "open_ended"))
+        entry: dict[str, Any] = {
             "id": len(cleaned) + 1,
+            "question_type": "mcq" if q_kind == "mcq" else "open_ended",
             "question": q_text,
             "role": resolved_role,
             "difficulty": _normalize_difficulty(item.get("difficulty") or norm_diff),
             "category": cat,
             "topic": str(item.get("topic") or cat).strip() or cat,
             "expected_concepts": concepts,
-        })
+        }
+        if entry["question_type"] == "mcq" and isinstance(item.get("options"), dict):
+            entry["options"] = {str(k).upper(): str(v) for k, v in item["options"].items()}
+            entry["correct_option"] = str(item.get("correct_option") or "").strip().upper()
+            entry["explanation"] = str(item.get("explanation") or "").strip()
+        cleaned.append(entry)
         if len(cleaned) >= safe_count:
             break
     return cleaned
@@ -81,12 +89,14 @@ def start_session(
     questions: list[dict[str, Any]] | None = None,
     engine: str | None = None,
     ats_provider: str | None = None,
+    question_type: str = "open_ended",
 ) -> dict[str, Any]:
     """Create an active interview session using exact pre-generated questions or generating fresh ones."""
     ensure_milestone3_tables()
     safe_count = clamp_question_count(count)
     resolved_role = _resolve_role(role)
     norm_diff = _normalize_difficulty(difficulty)
+    norm_qtype = normalize_question_type(question_type)
     provided = _normalize_pregenerated_questions(questions, resolved_role, norm_diff, safe_count)
 
     if provided:
@@ -95,7 +105,13 @@ def start_session(
         session_questions = provided
         session_engine = (engine or "synced-generated").strip() or "synced-generated"
     else:
-        generated = generate_questions(role=resolved_role, difficulty=norm_diff, skills=skills, count=safe_count)
+        generated = generate_questions(
+            role=resolved_role,
+            difficulty=norm_diff,
+            skills=skills,
+            count=safe_count,
+            question_type=norm_qtype,
+        )
         session_role = generated["role"]
         session_diff = generated["difficulty"]
         session_questions = generated["questions"]
@@ -142,6 +158,7 @@ def start_session(
         "status": session["status"],
         "ats_provider": session.get("ats_provider") or "",
         "engine": session_engine,
+        "question_type": norm_qtype,
         "question_count": len(session["questions"] or []),
         "questions": session["questions"],
         "created_at": session["created_at"],
@@ -192,12 +209,15 @@ def submit_answer(
     if not target_q:
         raise LookupError(f"Question {question_id} not found in session.")
 
-    eval_result = evaluate_answer(
-        question=target_q["question"],
-        candidate_answer=candidate_answer,
-        role=session["job_role"],
-        expected_concepts=target_q.get("expected_concepts") or [],
-    )
+    if target_q.get("question_type") == "mcq" or (target_q.get("options") and target_q.get("correct_option")):
+        eval_result = evaluate_mcq_answer(candidate_answer=candidate_answer, question_obj=target_q)
+    else:
+        eval_result = evaluate_answer(
+            question=target_q["question"],
+            candidate_answer=candidate_answer,
+            role=session["job_role"],
+            expected_concepts=target_q.get("expected_concepts") or [],
+        )
 
     entry = {
         "question_id": int(question_id),

@@ -2,7 +2,6 @@ const SIDEBAR_STATE_KEY = 'rc_sidebar_collapsed';
 const PAGE_TITLES = {
   dashboard:         'Dashboard',
   resume:            'Resume Upload',
-  profile:           'My Profile',
   applications:      'Applications / Status',
   'voice-screening': 'Voice Screening',
   'interview-sim':   'AI Interview Simulator',
@@ -20,7 +19,6 @@ const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
 const pageSections = {
   dashboard:         document.getElementById('view-dashboard'),
   resume:            document.getElementById('view-resume'),
-  profile:           document.getElementById('view-profile'),
   applications:      document.getElementById('view-applications'),
   'voice-screening': document.getElementById('view-voice-screening'),
   'interview-sim':   document.getElementById('view-interview-sim'),
@@ -42,6 +40,12 @@ function formatDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function formatMemberSince(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 function formatDateTime(iso) {
@@ -97,6 +101,7 @@ sidebarOverlay.addEventListener('click', closeMobileMenu);
 function resolveCandidatePage(raw) {
   if (raw === 'resume-upload') return 'resume';
   if (raw === 'interview') return 'interview-sim';
+  if (raw === 'profile' || raw === 'my-profile') return 'dashboard';
   return pageSections[raw] ? raw : 'dashboard';
 }
 
@@ -140,23 +145,28 @@ window.addEventListener('hashchange', () => {
   navigateTo(resolveCandidatePage(hash));
 });
 
-['sidebarLogoutBtn', 'topbarLogoutBtn', 'settingsLogoutBtn'].forEach((id) => {
-  document.getElementById(id).addEventListener('click', signOut);
+['sidebarLogoutBtn', 'settingsLogoutBtn'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('click', signOut);
 });
 
 function updateHeaderAndSettings(user) {
-  currentUser = user;
-  const displayName = user.full_name || user.email;
+  const merged = { ...(currentUser || {}), ...(user || {}) };
+  currentUser = merged;
+  const displayName = merged.full_name || merged.email;
   document.getElementById('topbarUserName').textContent = displayName;
-  document.getElementById('topbarUserEmail').textContent = user.email || '';
-  document.getElementById('userAvatar').textContent = getInitials(user.full_name, user.email);
-  document.getElementById('welcomeHeading').textContent = user.full_name
-    ? `Welcome back, ${user.full_name}`
+  document.getElementById('topbarUserEmail').textContent = merged.email || '';
+  document.getElementById('userAvatar').textContent = getInitials(merged.full_name, merged.email);
+  document.getElementById('welcomeHeading').textContent = merged.full_name
+    ? `Welcome back, ${merged.full_name}`
     : 'Welcome back';
-  document.getElementById('setFullName').textContent = user.full_name || '—';
-  document.getElementById('setEmail').textContent = user.email || '—';
-  document.getElementById('setRole').textContent = user.role || 'candidate';
-  document.getElementById('setCreatedAt').textContent = formatDate(user.created_at);
+  const setFullNameEl = document.getElementById('setFullName');
+  if (setFullNameEl) setFullNameEl.textContent = merged.full_name || '—';
+  const setEmailEl = document.getElementById('setEmail');
+  if (setEmailEl) setEmailEl.textContent = merged.email || '—';
+  const setRoleEl = document.getElementById('setRole');
+  if (setRoleEl) setRoleEl.textContent = merged.role || 'candidate';
+  const setCreatedEl = document.getElementById('setCreatedAt');
+  if (setCreatedEl) setCreatedEl.textContent = formatMemberSince(merged.created_at);
 }
 
 async function loadDashboard() {
@@ -379,330 +389,6 @@ async function loadPersonalRecommendations() {
     console.error('Recommendations error:', err);
   }
 }
-
-/* ---------- Profile Rendering & CRUD ---------- */
-function renderProfileState(data) {
-  const p = data.profile || {};
-  updateHeaderAndSettings(p);
-  document.getElementById('profCompletionBadge').textContent = `${p.profile_completion ?? 0}% Complete`;
-
-  document.getElementById('profFullName').value = p.full_name || '';
-  document.getElementById('profEmail').value = p.email || '';
-  document.getElementById('profPhone').value = p.phone || '';
-  document.getElementById('profLocation').value = p.location || '';
-  document.getElementById('profLinkedin').value = p.linkedin_url || '';
-  document.getElementById('profGithub').value = p.github_url || '';
-  document.getElementById('profPortfolio').value = p.portfolio_url || '';
-  document.getElementById('profSummary').value = p.summary || '';
-
-  const skillsWrap = document.getElementById('profSkillsWrap');
-  skillsWrap.innerHTML = '';
-  if (!data.skills.length) {
-    const note = document.createElement('p');
-    note.textContent = 'No skills added yet.';
-    note.style.margin = '0';
-    skillsWrap.appendChild(note);
-  } else {
-    data.skills.forEach((skill) => {
-      const chip = document.createElement('span');
-      chip.className = 'skill-chip';
-      const label = document.createElement('span');
-      label.textContent = skill.skill_name;
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.setAttribute('aria-label', `Remove ${skill.skill_name}`);
-      del.textContent = '×';
-      del.addEventListener('click', async () => {
-        const updated = await apiFetch(`/api/candidate/skills/${skill.id}`, { method: 'DELETE' });
-        renderProfileState(updated);
-        loadDashboard().catch(() => {});
-      });
-      chip.append(label, del);
-      skillsWrap.appendChild(chip);
-    });
-  }
-
-  renderEntryList('profEduList', data.education, 'No education entries added yet.', (item) => ({
-    title: item.degree || 'Degree',
-    sub: [item.institution, item.field_of_study, item.graduation_year, item.grade].filter(Boolean).join(' · '),
-    desc: '',
-    onEdit: () => openEduForm(item),
-    onDelete: () => deleteProfileEntry(`/api/candidate/education/${item.id}`),
-  }));
-
-  renderEntryList('profExpList', data.experience, 'No work experience added yet.', (item) => ({
-    title: item.job_title || 'Role',
-    sub: [item.company, [item.start_date, item.end_date].filter(Boolean).join(' – ')].filter(Boolean).join(' · '),
-    desc: item.description || '',
-    onEdit: () => openExpForm(item),
-    onDelete: () => deleteProfileEntry(`/api/candidate/experience/${item.id}`),
-  }));
-
-  renderEntryList('profProjList', data.projects, 'No projects added yet.', (item) => ({
-    title: item.project_name || 'Project',
-    sub: [item.technologies, item.project_url].filter(Boolean).join(' · '),
-    desc: item.description || '',
-    onEdit: () => openProjForm(item),
-    onDelete: () => deleteProfileEntry(`/api/candidate/projects/${item.id}`),
-  }));
-
-  renderEntryList('profCertList', data.certifications, 'No certifications added yet.', (item) => ({
-    title: item.certification_name || 'Certification',
-    sub: [item.issuing_organization, item.issue_date, item.credential_url].filter(Boolean).join(' · '),
-    desc: '',
-    onEdit: () => openCertForm(item),
-    onDelete: () => deleteProfileEntry(`/api/candidate/certifications/${item.id}`),
-  }));
-
-  if (data.latest_resume && data.latest_resume.parsed_data && document.getElementById('parsedReviewContainer').hidden) {
-    populateReviewSections(data.latest_resume.parsed_data, null);
-    setProcessingState('parsed');
-  }
-}
-
-function renderEntryList(containerId, items, emptyText, mapFn) {
-  const container = document.getElementById(containerId);
-  container.innerHTML = '';
-  if (!items.length) {
-    const p = document.createElement('p');
-    p.textContent = emptyText;
-    p.style.margin = '0';
-    container.appendChild(p);
-    return;
-  }
-  items.forEach((item) => {
-    const cfg = mapFn(item);
-    const card = document.createElement('div');
-    card.className = 'entry-card';
-
-    const head = document.createElement('div');
-    head.className = 'entry-head';
-
-    const left = document.createElement('div');
-    const strong = document.createElement('strong');
-    strong.textContent = cfg.title;
-    left.appendChild(strong);
-    if (cfg.sub) {
-      const sub = document.createElement('div');
-      sub.className = 'entry-sub';
-      sub.textContent = cfg.sub;
-      left.appendChild(sub);
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'entry-actions';
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'btn-secondary btn-sm';
-    editBtn.textContent = 'Edit';
-    editBtn.addEventListener('click', cfg.onEdit);
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'btn-danger-outline btn-sm';
-    delBtn.textContent = 'Delete';
-    delBtn.addEventListener('click', cfg.onDelete);
-    actions.append(editBtn, delBtn);
-
-    head.append(left, actions);
-    card.appendChild(head);
-
-    if (cfg.desc) {
-      const desc = document.createElement('p');
-      desc.className = 'entry-desc';
-      desc.textContent = cfg.desc;
-      card.appendChild(desc);
-    }
-    container.appendChild(card);
-  });
-}
-
-async function deleteProfileEntry(url) {
-  const updated = await apiFetch(url, { method: 'DELETE' });
-  renderProfileState(updated);
-  loadDashboard().catch(() => {});
-}
-
-async function loadFullProfile() {
-  const data = await apiFetch('/api/candidate/profile');
-  renderProfileState(data);
-}
-
-document.getElementById('personalProfileForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById('savePersonalBtn');
-  const status = document.getElementById('personalStatus');
-  btn.disabled = true;
-  setStatus(status, 'Saving personal details…');
-  try {
-    const updated = await apiFetch('/api/candidate/profile', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        full_name: document.getElementById('profFullName').value.trim(),
-        phone: document.getElementById('profPhone').value.trim() || null,
-        location: document.getElementById('profLocation').value.trim() || null,
-        linkedin_url: document.getElementById('profLinkedin').value.trim() || null,
-        github_url: document.getElementById('profGithub').value.trim() || null,
-        portfolio_url: document.getElementById('profPortfolio').value.trim() || null,
-        summary: document.getElementById('profSummary').value.trim() || null,
-      }),
-    });
-    renderProfileState(updated);
-    setStatus(status, 'Personal details saved.');
-    loadDashboard().catch(() => {});
-  } catch (err) {
-    setStatus(status, err.message, true);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-document.getElementById('addSkillForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const input = document.getElementById('profSkillInput');
-  const status = document.getElementById('skillsStatus');
-  const name = input.value.trim();
-  if (!name) return;
-  try {
-    const updated = await apiFetch('/api/candidate/skills', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ skill_name: name }),
-    });
-    input.value = '';
-    setStatus(status, '');
-    renderProfileState(updated);
-    loadDashboard().catch(() => {});
-  } catch (err) {
-    setStatus(status, err.message, true);
-  }
-});
-
-// Education, Experience, Projects, Certifications forms
-const eduForm = document.getElementById('eduForm');
-function openEduForm(item = null) {
-  document.getElementById('eduEditId').value = item?.id || '';
-  document.getElementById('eduDegree').value = item?.degree || '';
-  document.getElementById('eduInstitution').value = item?.institution || '';
-  document.getElementById('eduField').value = item?.field_of_study || '';
-  document.getElementById('eduYear').value = item?.graduation_year || '';
-  document.getElementById('eduGrade').value = item?.grade || '';
-  eduForm.hidden = false;
-}
-document.getElementById('showAddEduBtn').addEventListener('click', () => openEduForm());
-document.getElementById('cancelEduBtn').addEventListener('click', () => { eduForm.hidden = true; });
-eduForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const editId = document.getElementById('eduEditId').value;
-  const yearVal = document.getElementById('eduYear').value.trim();
-  const payload = {
-    degree: document.getElementById('eduDegree').value.trim(),
-    institution: document.getElementById('eduInstitution').value.trim(),
-    field_of_study: document.getElementById('eduField').value.trim() || null,
-    graduation_year: yearVal ? Number(yearVal) : null,
-    grade: document.getElementById('eduGrade').value.trim() || null,
-  };
-  const updated = await apiFetch(editId ? `/api/candidate/education/${editId}` : '/api/candidate/education', {
-    method: editId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  eduForm.hidden = true;
-  renderProfileState(updated);
-  loadDashboard().catch(() => {});
-});
-
-const expForm = document.getElementById('expForm');
-function openExpForm(item = null) {
-  document.getElementById('expEditId').value = item?.id || '';
-  document.getElementById('expTitle').value = item?.job_title || '';
-  document.getElementById('expCompany').value = item?.company || '';
-  document.getElementById('expStart').value = item?.start_date || '';
-  document.getElementById('expEnd').value = item?.end_date || '';
-  document.getElementById('expDesc').value = item?.description || '';
-  expForm.hidden = false;
-}
-document.getElementById('showAddExpBtn').addEventListener('click', () => openExpForm());
-document.getElementById('cancelExpBtn').addEventListener('click', () => { expForm.hidden = true; });
-expForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const editId = document.getElementById('expEditId').value;
-  const payload = {
-    job_title: document.getElementById('expTitle').value.trim(),
-    company: document.getElementById('expCompany').value.trim(),
-    start_date: document.getElementById('expStart').value.trim() || null,
-    end_date: document.getElementById('expEnd').value.trim() || null,
-    description: document.getElementById('expDesc').value.trim() || null,
-  };
-  const updated = await apiFetch(editId ? `/api/candidate/experience/${editId}` : '/api/candidate/experience', {
-    method: editId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  expForm.hidden = true;
-  renderProfileState(updated);
-  loadDashboard().catch(() => {});
-});
-
-const projForm = document.getElementById('projForm');
-function openProjForm(item = null) {
-  document.getElementById('projEditId').value = item?.id || '';
-  document.getElementById('projName').value = item?.project_name || '';
-  document.getElementById('projTech').value = item?.technologies || '';
-  document.getElementById('projUrl').value = item?.project_url || '';
-  document.getElementById('projDesc').value = item?.description || '';
-  projForm.hidden = false;
-}
-document.getElementById('showAddProjBtn').addEventListener('click', () => openProjForm());
-document.getElementById('cancelProjBtn').addEventListener('click', () => { projForm.hidden = true; });
-projForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const editId = document.getElementById('projEditId').value;
-  const payload = {
-    project_name: document.getElementById('projName').value.trim(),
-    technologies: document.getElementById('projTech').value.trim() || null,
-    project_url: document.getElementById('projUrl').value.trim() || null,
-    description: document.getElementById('projDesc').value.trim() || null,
-  };
-  const updated = await apiFetch(editId ? `/api/candidate/projects/${editId}` : '/api/candidate/projects', {
-    method: editId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  projForm.hidden = true;
-  renderProfileState(updated);
-  loadDashboard().catch(() => {});
-});
-
-const certForm = document.getElementById('certForm');
-function openCertForm(item = null) {
-  document.getElementById('certEditId').value = item?.id || '';
-  document.getElementById('certName').value = item?.certification_name || '';
-  document.getElementById('certOrg').value = item?.issuing_organization || '';
-  document.getElementById('certDate').value = item?.issue_date || '';
-  document.getElementById('certUrl').value = item?.credential_url || '';
-  certForm.hidden = false;
-}
-document.getElementById('showAddCertBtn').addEventListener('click', () => openCertForm());
-document.getElementById('cancelCertBtn').addEventListener('click', () => { certForm.hidden = true; });
-certForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const editId = document.getElementById('certEditId').value;
-  const payload = {
-    certification_name: document.getElementById('certName').value.trim(),
-    issuing_organization: document.getElementById('certOrg').value.trim() || null,
-    issue_date: document.getElementById('certDate').value.trim() || null,
-    credential_url: document.getElementById('certUrl').value.trim() || null,
-  };
-  const updated = await apiFetch(editId ? `/api/candidate/certifications/${editId}` : '/api/candidate/certifications', {
-    method: editId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  certForm.hidden = true;
-  renderProfileState(updated);
-  loadDashboard().catch(() => {});
-});
 
 /* ---------- Two-Column Resume Upload, Processing & Structured Review ---------- */
 const fileInput = document.getElementById('resumeFile');
@@ -1115,7 +801,9 @@ async function saveReviewedProfile() {
         })),
       }),
     });
-    renderProfileState(updated);
+    if (updated?.profile) {
+      updateHeaderAndSettings(updated.profile);
+    }
     setStatus(status, 'Profile saved successfully.');
     loadDashboard().catch(() => {});
   } catch (err) {
@@ -1179,5 +867,5 @@ document.getElementById('changePasswordForm').addEventListener('submit', async (
   const initialHash = window.location.hash.replace('#', '');
   navigateTo(resolveCandidatePage(initialHash));
 
-  await Promise.all([loadDashboard(), loadFullProfile()]).catch(() => {});
+  await loadDashboard().catch(() => {});
 })();

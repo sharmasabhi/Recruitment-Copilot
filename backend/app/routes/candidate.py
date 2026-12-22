@@ -1,3 +1,4 @@
+from urllib.parse import unquote
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from app.auth import require_candidate
@@ -831,6 +832,7 @@ def get_candidate_applications(candidate: dict = Depends(require_candidate)):
         key = role_label.lower()
         if key not in apps_by_role:
             apps_by_role[key] = {
+                "application_id": role_label,
                 "role_title": role_label,
                 "source_ats": source,
                 "current_stage": "Resume Parsed" if has_parsed_resume else "Applied",
@@ -903,4 +905,84 @@ def get_candidate_applications(candidate: dict = Depends(require_candidate)):
     return {
         "candidate_email": candidate.get("email"),
         "applications": applications,
+    }
+
+
+@router.delete("/applications/{application_id:path}")
+def delete_candidate_application(
+    application_id: str,
+    candidate: dict = Depends(require_candidate),
+):
+    """Withdraw/delete a single role application belonging strictly to the signed-in candidate."""
+    from app.m4_store import ensure_milestone4_tables
+    from interview.db_store import ensure_milestone3_tables
+
+    ensure_milestone3_tables()
+    ensure_milestone4_tables()
+
+    target_role = unquote(application_id or "").strip()
+    if not target_role:
+        raise HTTPException(status_code=400, detail="Application role identifier is required.")
+
+    role_key = target_role.lower()
+    cid = str(candidate["id"])
+    cemail = (candidate.get("email") or "").strip().lower()
+    deleted_counts: dict[str, int] = {}
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM public.interview_reports
+                WHERE (candidate_id = %s::uuid OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s))
+                  AND LOWER(COALESCE(job_role, '')) = %s
+                """,
+                (cid, cemail, cemail, role_key),
+            )
+            deleted_counts["interview_reports"] = cur.rowcount or 0
+
+            cur.execute(
+                """
+                DELETE FROM public.interview_sessions
+                WHERE (candidate_id = %s::uuid OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s))
+                  AND LOWER(COALESCE(job_role, '')) = %s
+                """,
+                (cid, cemail, cemail, role_key),
+            )
+            deleted_counts["interview_sessions"] = cur.rowcount or 0
+
+            cur.execute(
+                """
+                DELETE FROM public.voice_screenings
+                WHERE (candidate_id = %s::uuid OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s))
+                  AND LOWER(COALESCE(job_role, '')) = %s
+                """,
+                (cid, cemail, cemail, role_key),
+            )
+            deleted_counts["voice_screenings"] = cur.rowcount or 0
+
+            if cemail:
+                cur.execute(
+                    """
+                    DELETE FROM public.ats_sync_logs
+                    WHERE LOWER(candidate_email) = %s
+                      AND LOWER(COALESCE(details->>'role', '')) = %s
+                    """,
+                    (cemail, role_key),
+                )
+                deleted_counts["ats_sync_logs"] = cur.rowcount or 0
+            else:
+                deleted_counts["ats_sync_logs"] = 0
+
+        conn.commit()
+
+    total_deleted = sum(deleted_counts.values())
+    if total_deleted == 0:
+        raise HTTPException(status_code=404, detail=f"Application for '{target_role}' was not found.")
+
+    return {
+        "status": "ok",
+        "deleted_role": target_role,
+        "deleted_counts": deleted_counts,
+        "message": f"Removed your application for {target_role}.",
     }

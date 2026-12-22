@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Candidate Portal · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <div class="app-layout" id="candidateApp" hidden>
@@ -27,10 +27,6 @@
         <button type="button" class="nav-item" data-page="resume">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span class="nav-label">Resume Upload</span>
-        </button>
-        <button type="button" class="nav-item" data-page="profile">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 6 0"/><line x1="14.5" y1="10" x2="19" y2="10"/><line x1="14.5" y1="14" x2="18" y2="14"/></svg>
-          <span class="nav-label">My Profile</span>
         </button>
         <button type="button" class="nav-item" data-page="applications">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
@@ -85,7 +81,6 @@
 
         <div class="topbar-right">
           <span class="badge badge-candidate">CANDIDATE</span>
-          <button type="button" class="btn-secondary btn-sm" id="topbarLogoutBtn">Sign Out</button>
         </div>
       </header>
 
@@ -102,7 +97,6 @@
               </div>
             </div>
             <div class="form-actions" style="margin-top:0">
-              <button type="button" class="btn-secondary" data-nav="profile">Edit Profile</button>
               <button type="button" data-nav="resume">Upload Resume</button>
             </div>
           </div>
@@ -117,7 +111,7 @@
                 <div class="metric-value mono" id="dashCompletionValue">0%</div>
                 <div class="progress-track"><div class="progress-fill" id="dashCompletionBar" style="width:0%"></div></div>
               </div>
-              <button type="button" class="btn-secondary btn-sm" data-nav="profile">Update Profile</button>
+              <button type="button" class="btn-secondary btn-sm" data-nav="resume">Update via Resume</button>
             </div>
 
             <div class="metric-card">
@@ -143,7 +137,6 @@
                 <div class="metric-value mono" id="dashSavedCount">0</div>
                 <div class="metric-sub" id="dashSavedBreakdown">Add skills, education, or experience.</div>
               </div>
-              <button type="button" class="btn-secondary btn-sm" data-nav="profile">View Profile</button>
             </div>
           </div>
 
@@ -337,131 +330,6 @@
           </div>
         </section>
 
-        <!-- My Profile -->
-        <section class="page-section" id="view-profile" hidden>
-          <div class="page-head">
-            <div>
-              <h2>My Profile</h2>
-              <p>Manage your personal details, skills, education, work experience, projects, and certifications.</p>
-            </div>
-            <span class="badge badge-admin" id="profCompletionBadge">0% Complete</span>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><h3>Personal &amp; Contact Details</h3></div>
-            <form id="personalProfileForm">
-              <div class="form-grid">
-                <div class="field"><label for="profFullName">Full Name</label><input id="profFullName" type="text" required></div>
-                <div class="field"><label for="profEmail">Email</label><input id="profEmail" type="email" readonly></div>
-                <div class="field"><label for="profPhone">Phone</label><input id="profPhone" type="text" placeholder="+1 555 0100"></div>
-                <div class="field"><label for="profLocation">Location</label><input id="profLocation" type="text" placeholder="City, Country"></div>
-                <div class="field"><label for="profLinkedin">LinkedIn</label><input id="profLinkedin" type="url" placeholder="https://linkedin.com/in/..."></div>
-                <div class="field"><label for="profGithub">GitHub</label><input id="profGithub" type="url" placeholder="https://github.com/..."></div>
-                <div class="field span-2"><label for="profPortfolio">Portfolio</label><input id="profPortfolio" type="url" placeholder="https://yourportfolio.com"></div>
-                <div class="field span-2"><label for="profSummary">Professional Summary</label><textarea id="profSummary" placeholder="Write a brief overview of your background and goals..."></textarea></div>
-              </div>
-              <button type="submit" id="savePersonalBtn">Save Personal Details</button>
-              <p id="personalStatus" class="msg" role="status"></p>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><h3>Skills</h3></div>
-            <div class="skills-wrap" id="profSkillsWrap"></div>
-            <form id="addSkillForm" class="inline-add">
-              <input id="profSkillInput" type="text" placeholder="e.g. Python, SQL, React" required>
-              <button type="submit" class="btn-secondary">Add Skill</button>
-            </form>
-            <p id="skillsStatus" class="msg" role="status"></p>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Education</h3>
-              <button type="button" class="btn-secondary btn-sm" id="showAddEduBtn">+ Add Education</button>
-            </div>
-            <form id="eduForm" class="entry-form" hidden>
-              <input type="hidden" id="eduEditId">
-              <div class="form-grid">
-                <div class="field"><label for="eduDegree">Degree</label><input id="eduDegree" type="text" placeholder="B.S. Computer Science" required></div>
-                <div class="field"><label for="eduInstitution">Institution</label><input id="eduInstitution" type="text" placeholder="University Name" required></div>
-                <div class="field"><label for="eduField">Field of Study</label><input id="eduField" type="text" placeholder="Software Engineering"></div>
-                <div class="field"><label for="eduYear">Graduation Year</label><input id="eduYear" type="number" min="1950" max="2050" placeholder="2025"></div>
-                <div class="field"><label for="eduGrade">Grade / GPA</label><input id="eduGrade" type="text" placeholder="3.8 / 4.0"></div>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn-sm">Save Education</button>
-                <button type="button" class="btn-secondary btn-sm" id="cancelEduBtn">Cancel</button>
-              </div>
-            </form>
-            <div class="entries-list" id="profEduList"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Work Experience</h3>
-              <button type="button" class="btn-secondary btn-sm" id="showAddExpBtn">+ Add Experience</button>
-            </div>
-            <form id="expForm" class="entry-form" hidden>
-              <input type="hidden" id="expEditId">
-              <div class="form-grid">
-                <div class="field"><label for="expTitle">Job Title</label><input id="expTitle" type="text" placeholder="Software Engineer" required></div>
-                <div class="field"><label for="expCompany">Company</label><input id="expCompany" type="text" placeholder="Company Name" required></div>
-                <div class="field"><label for="expStart">Start Date</label><input id="expStart" type="text" placeholder="Jan 2023"></div>
-                <div class="field"><label for="expEnd">End Date</label><input id="expEnd" type="text" placeholder="Present"></div>
-                <div class="field span-2"><label for="expDesc">Description</label><textarea id="expDesc" placeholder="Key responsibilities and achievements..."></textarea></div>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn-sm">Save Experience</button>
-                <button type="button" class="btn-secondary btn-sm" id="cancelExpBtn">Cancel</button>
-              </div>
-            </form>
-            <div class="entries-list" id="profExpList"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Projects</h3>
-              <button type="button" class="btn-secondary btn-sm" id="showAddProjBtn">+ Add Project</button>
-            </div>
-            <form id="projForm" class="entry-form" hidden>
-              <input type="hidden" id="projEditId">
-              <div class="form-grid">
-                <div class="field"><label for="projName">Project Name</label><input id="projName" type="text" placeholder="Project Title" required></div>
-                <div class="field"><label for="projTech">Technologies</label><input id="projTech" type="text" placeholder="Python, FastAPI, PostgreSQL"></div>
-                <div class="field span-2"><label for="projUrl">Project Link</label><input id="projUrl" type="url" placeholder="https://github.com/..."></div>
-                <div class="field span-2"><label for="projDesc">Description</label><textarea id="projDesc" placeholder="What you built and its impact..."></textarea></div>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn-sm">Save Project</button>
-                <button type="button" class="btn-secondary btn-sm" id="cancelProjBtn">Cancel</button>
-              </div>
-            </form>
-            <div class="entries-list" id="profProjList"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Certifications</h3>
-              <button type="button" class="btn-secondary btn-sm" id="showAddCertBtn">+ Add Certification</button>
-            </div>
-            <form id="certForm" class="entry-form" hidden>
-              <input type="hidden" id="certEditId">
-              <div class="form-grid">
-                <div class="field"><label for="certName">Certification Name</label><input id="certName" type="text" placeholder="AWS Certified Developer" required></div>
-                <div class="field"><label for="certOrg">Issuing Organization</label><input id="certOrg" type="text" placeholder="Amazon Web Services"></div>
-                <div class="field"><label for="certDate">Date</label><input id="certDate" type="text" placeholder="May 2025"></div>
-                <div class="field"><label for="certUrl">Credential URL</label><input id="certUrl" type="url" placeholder="https://..."></div>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn-sm">Save Certification</button>
-                <button type="button" class="btn-secondary btn-sm" id="cancelCertBtn">Cancel</button>
-              </div>
-            </form>
-            <div class="entries-list" id="profCertList"></div>
-          </div>
-        </section>
-
         <!-- Applications / Status -->
         <section class="page-section" id="view-applications" hidden>
           <div class="page-head">
@@ -473,6 +341,7 @@
           </div>
 
           <div class="card">
+            <p class="msg" id="candAppsMsg" style="margin:0 0 12px" role="status"></p>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -482,10 +351,11 @@
                     <th>Current Stage</th>
                     <th>Final Outcome</th>
                     <th>Last Updated</th>
+                    <th style="text-align:right">Action</th>
                   </tr>
                 </thead>
                 <tbody id="candApplicationsTbody">
-                  <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading your application status…</td></tr>
+                  <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading your application status…</td></tr>
                 </tbody>
               </table>
             </div>
@@ -526,7 +396,13 @@
                   <option value="Backend Developer">Backend Developer</option>
                   <option value="Cloud Engineer">Cloud Engineer</option>
                   <option value="AI Engineer">AI Engineer</option>
+                  <option value="other">Other (Custom Role)</option>
                 </select>
+              </div>
+
+              <div class="field" id="voiceCustomRoleWrap" hidden>
+                <label for="voice-custom-role">Specify Custom Role</label>
+                <input type="text" id="voice-custom-role" maxlength="120" placeholder="e.g., Frontend Developer, DevOps Engineer, QA Analyst">
               </div>
 
               <div class="card" style="background:#F8FAFC;margin-bottom:14px;padding:14px 16px">
@@ -540,6 +416,7 @@
                 <button type="button" class="btn-secondary btn-sm" id="candVoiceStopBtn" disabled>Stop Recording</button>
                 <label for="candVoiceFileInput" class="btn-secondary btn-sm" style="margin:0;cursor:pointer">Upload Audio (.wav / .webm)</label>
                 <input type="file" id="candVoiceFileInput" accept=".wav,.webm,.mp3,.m4a,.ogg,.flac,audio/*" style="display:none">
+                <button type="button" class="btn-danger-outline btn-sm" id="btn-delete-voice-recording" hidden>Delete Recording</button>
                 <span id="candVoiceRecStatus" style="font-size:13px;color:#475569">Ready to record</span>
               </div>
 
@@ -578,7 +455,6 @@
             <div class="card">
               <div class="card-head">
                 <h3>2. My Voice Screening Submissions</h3>
-                <button type="button" class="btn-secondary btn-sm" id="candVoiceRefreshBtn">Refresh</button>
               </div>
               <div class="table-wrap">
                 <table>
@@ -620,7 +496,7 @@
               </div>
             </div>
 
-            <div class="grid-3" style="margin-bottom:14px">
+            <div class="grid-4" style="margin-bottom:14px">
               <div class="field" style="margin-bottom:0">
                 <label for="candSimRole">Target Role</label>
                 <select id="candSimRole">
@@ -630,6 +506,7 @@
                   <option value="AI Engineer">AI Engineer</option>
                   <option value="Business Analyst">Business Analyst</option>
                   <option value="DevOps Engineer">DevOps Engineer</option>
+                  <option value="other">Other (Custom Role)</option>
                 </select>
               </div>
               <div class="field" style="margin-bottom:0">
@@ -644,6 +521,19 @@
                 <label for="candSimCount">Question Count (Max 10)</label>
                 <input type="number" id="candSimCount" min="1" max="10" step="1" value="5">
               </div>
+              <div class="field" style="margin-bottom:0">
+                <label for="candSimQuestionType">Question Format</label>
+                <select id="candSimQuestionType">
+                  <option value="open_ended" selected>Open-Ended</option>
+                  <option value="mcq">MCQ (Multiple Choice)</option>
+                  <option value="mixed">Mixed</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field" id="interviewCustomRoleWrap" hidden style="margin-bottom:14px">
+              <label for="interview-custom-role">Specify Custom Role</label>
+              <input type="text" id="interview-custom-role" maxlength="120" placeholder="e.g., Frontend Developer, QA Automation Engineer, Product Manager">
             </div>
 
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -748,31 +638,37 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head"><h3>Account Information</h3></div>
-            <div class="info-grid">
-              <div class="info-item"><span>Full Name</span><strong id="setFullName">—</strong></div>
-              <div class="info-item"><span>Email</span><strong id="setEmail">—</strong></div>
-              <div class="info-item"><span>Account Role</span><strong id="setRole">candidate</strong></div>
-              <div class="info-item"><span>Member Since</span><strong id="setCreatedAt">—</strong></div>
+          <div class="settings-grid">
+            <div class="card settings-card-eq">
+              <div>
+                <div class="card-head"><h3>Change Password</h3></div>
+                <form id="changePasswordForm" style="width:100%">
+                  <div class="field"><label for="currPassword">Current Password</label><input id="currPassword" type="password" autocomplete="current-password" required></div>
+                  <div class="field"><label for="newPassword">New Password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="6" required></div>
+                  <div class="field"><label for="confirmPassword">Confirm New Password</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div>
+                  <button type="submit" id="changePasswordBtn">Update Password</button>
+                  <p id="passwordStatus" class="msg" role="status"></p>
+                </form>
+              </div>
             </div>
-          </div>
 
-          <div class="card">
-            <div class="card-head"><h3>Change Password</h3></div>
-            <form id="changePasswordForm" style="max-width:440px">
-              <div class="field"><label for="currPassword">Current Password</label><input id="currPassword" type="password" autocomplete="current-password" required></div>
-              <div class="field"><label for="newPassword">New Password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="6" required></div>
-              <div class="field"><label for="confirmPassword">Confirm New Password</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div>
-              <button type="submit" id="changePasswordBtn">Update Password</button>
-              <p id="passwordStatus" class="msg" role="status"></p>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><h3>Session</h3></div>
-            <p>Sign out of your Recruitment Copilot session on this device.</p>
-            <button type="button" class="btn-danger-outline" id="settingsLogoutBtn">Sign Out</button>
+            <div class="card settings-card-eq">
+              <div>
+                <div class="card-head">
+                  <h3>Account Information</h3>
+                  <span class="badge badge-ok">Active</span>
+                </div>
+                <div class="settings-account-grid">
+                  <div class="info-item"><span>Full Name</span><strong id="setFullName">—</strong></div>
+                  <div class="info-item"><span>Email</span><strong id="setEmail">—</strong></div>
+                  <div class="info-item"><span>Role</span><strong id="setRole">candidate</strong></div>
+                  <div class="info-item"><span>Member Since</span><strong id="setCreatedAt">—</strong></div>
+                </div>
+              </div>
+              <div>
+                <button type="button" class="btn-danger-outline" id="settingsLogoutBtn">Sign Out</button>
+              </div>
+            </div>
           </div>
         </section>
       </main>
@@ -780,8 +676,8 @@
   </div>
 
   <script src="js/auth.js?v=8"></script>
-  <script src="js/app.js?v=7"></script>
-  <script src="js/milestone3_candidate.js?v=5"></script>
-  <script src="js/candidate_m4.js?v=1"></script>
+  <script src="js/app.js?v=12"></script>
+  <script src="js/milestone3_candidate.js?v=8"></script>
+  <script src="js/candidate_m4.js?v=5"></script>
 </body>
 </html>

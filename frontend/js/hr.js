@@ -8,7 +8,6 @@
   const PAGE_TITLES = {
     dashboard:         'HR Dashboard',
     candidates:        'Candidates',
-    screening:         'Resume Screening',
     matching:          'AI Candidate Matching & Skill Gap',
     'voice-screening': 'AI Voice Screening',
     interview:         'AI Interview & Evaluation Engine',
@@ -29,7 +28,6 @@
   const pageSections = {
     dashboard:         document.getElementById('view-hr-dashboard'),
     candidates:        document.getElementById('view-hr-candidates'),
-    screening:         document.getElementById('view-hr-screening'),
     matching:          document.getElementById('view-hr-matching'),
     'voice-screening': document.getElementById('view-hr-voice-screening'),
     interview:         document.getElementById('view-hr-interview'),
@@ -59,13 +57,6 @@
   let pendingDeleteTarget = null;
   let latestMatchPayload = null;
   let selectedJdFile = null;
-  let selectedHrResumeFile = null;
-  let recordedAudioBlob = null;
-  let recordedAudioFilename = 'voice_answer.wav';
-  let activeMediaRecorder = null;
-  let activeMediaStream = null;
-  let recordedChunks = [];
-  let activeSpeechRec = null;
   let selectedFeedbackRating = 5;
   const loaded = {};
 
@@ -144,8 +135,8 @@
 
   // ── SIDEBAR & ROUTING ───────────────────────────────────────────────────────
   function resolveHrPage(raw) {
-    const normalized = raw === 'resumes' ? 'screening' : raw;
-    return pageSections[normalized] ? normalized : 'dashboard';
+    if (raw === 'screening' || raw === 'resumes') return 'dashboard';
+    return pageSections[raw] ? raw : 'dashboard';
   }
 
   function applySidebarState() {
@@ -204,11 +195,7 @@
     } else if (page === 'candidates' && !loaded.candidates) {
       loaded.candidates = true;
       loadCandidates(document.getElementById('candidateSearchInput')?.value.trim() || '');
-    } else if (page === 'screening') {
-      loaded.screening = true;
-      loadResumes();
     } else if (page === 'voice-screening') {
-      loadVoiceCandidateDropdown();
       loadVoiceScreenings();
     } else if (page === 'interview' && window.loadAdminInterviewTab) {
       window.loadAdminInterviewTab();
@@ -629,92 +616,6 @@
     }
   });
 
-  // ── 3. RESUME SCREENING ─────────────────────────────────────────────────────
-  function setHrResumeMsg(text, isError = false) {
-    const el = document.getElementById('hrResumeParseMsg');
-    if (!el) return;
-    el.textContent = text || '';
-    el.className = text ? `msg ${isError ? 'msg-error' : 'msg-ok'}` : 'msg';
-  }
-
-  document.getElementById('hrResumeFileInput')?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0] || null;
-    selectedHrResumeFile = file;
-    setText('hrResumeFileLabel', file ? `${file.name} (${formatBytes(file.size)})` : 'No file selected');
-    setHrResumeMsg('');
-  });
-
-  document.getElementById('hrParseResumeBtn')?.addEventListener('click', async () => {
-    if (!selectedHrResumeFile) {
-      setHrResumeMsg('Please choose a PDF or DOCX resume file first.', true);
-      return;
-    }
-    const btn = document.getElementById('hrParseResumeBtn');
-    btn.disabled = true;
-    setHrResumeMsg('Parsing resume and extracting skills…');
-    try {
-      const fd = new FormData();
-      fd.append('file', selectedHrResumeFile);
-      const res = await apiFetch('/api/resumes/parse', { method: 'POST', body: fd });
-      const pd = res.profile_data || {};
-      const skills = pd.skills || [];
-      const preview = document.getElementById('hrParsedResumePreview');
-      const meta = document.getElementById('hrParsedResumeMeta');
-      const skillsWrap = document.getElementById('hrParsedResumeSkills');
-      if (preview && meta && skillsWrap) {
-        preview.hidden = false;
-        meta.innerHTML = `
-          <div class="detail-info-item"><span>Extracted Name</span><strong>${escapeHtml(pd.full_name || res.file_name || '—')}</strong></div>
-          <div class="detail-info-item"><span>Email</span><strong>${escapeHtml(pd.email || '—')}</strong></div>
-        `;
-        skillsWrap.innerHTML = skills.length
-          ? skills.map(sk => `<span class="parsed-skill-tag">${escapeHtml(sk)}</span>`).join('')
-          : `<span style="color:var(--text-muted);font-size:13px">No technical keywords detected.</span>`;
-      }
-      setHrResumeMsg(`Parsed "${res.file_name}" successfully (${skills.length} skill(s) extracted).`);
-      loadResumes();
-    } catch (err) {
-      setHrResumeMsg(err.message || 'Resume parsing failed.', true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  async function loadResumes() {
-    const tbody = document.getElementById('resumesTbody');
-    if (!tbody) return;
-    tbody.innerHTML = `<tr><td colspan="6"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
-    try {
-      const data = await apiFetch('/api/admin/resumes');
-      const list = Array.isArray(data) ? data : (data.resumes || []);
-      if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--text-muted)">No resumes uploaded yet.</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = list.map(r => {
-        const skills = Array.isArray(r.extracted_skills) ? r.extracted_skills : [];
-        const chips = skills.slice(0, 4).map(s => `<span class="chip" style="padding:2px 8px;font-size:11px">${escapeHtml(s)}</span>`).join('');
-        const extra = skills.length > 4 ? `<span class="score-pill" style="margin:0">+${skills.length - 4}</span>` : '';
-        return `
-          <tr>
-            <td><strong>${escapeHtml(r.candidate_name || r.parsed_name || '—')}</strong><div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email || r.parsed_email || '')}</div></td>
-            <td style="font-size:13px;color:var(--text-secondary)">${escapeHtml(r.file_name || '—')}</td>
-            <td><div class="chip-group" style="margin:0;gap:4px">${chips || `<span style="color:var(--text-muted);font-size:12px">—</span>`}${extra}</div></td>
-            <td style="font-size:12.5px;color:var(--text-muted)">${formatDateTime(r.created_at)}</td>
-            <td>${resumeBadge(r.upload_status)}</td>
-            <td style="text-align:right"><button type="button" class="btn btn-sm btn-secondary" data-resume-inspect="${escapeHtml(r.candidate_id || '')}" data-resume-email="${escapeHtml(r.candidate_email || r.parsed_email || '')}" data-resume-name="${escapeHtml(r.candidate_name || r.parsed_name || 'Candidate')}">Inspect Profile</button></td>
-          </tr>
-        `;
-      }).join('');
-      tbody.querySelectorAll('button[data-resume-inspect]').forEach(btn => {
-        btn.addEventListener('click', () => openCandidateProfileByIdOrEmail(btn.dataset.resumeInspect, btn.dataset.resumeEmail, btn.dataset.resumeName));
-      });
-    } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger)">Failed to load resume records.</td></tr>`;
-    }
-  }
-  document.getElementById('hrRefreshResumesBtn')?.addEventListener('click', loadResumes);
-
   // ── 4. AI CANDIDATE MATCHING & SKILL GAP (TOP 10) ───────────────────────────
   const SAMPLE_JD_TEXT = `Job Title: Data Scientist
 Experience: 2+ years of experience in Machine Learning and Python development
@@ -1007,230 +908,17 @@ PyTorch, FastAPI, Kubernetes`;
     }
   });
 
-  // ── 5. VOICE SCREENING (MEDIARECORDER + WAV/WEBM + SCORING) ─────────────────
-  function setVoiceMsg(text, isError = false) {
-    const el = document.getElementById('voiceStatusMsg');
-    if (!el) return;
-    el.textContent = text || '';
-    el.className = text ? `msg ${isError ? 'msg-error' : 'msg-ok'}` : 'msg';
-  }
-
-  async function loadVoiceCandidateDropdown() {
-    const sel = document.getElementById('voiceCandidateSelect');
-    if (!sel) return;
-    if (!allCandidatesCache.length) {
-      await loadCandidates('');
-    }
-    const current = sel.value;
-    const opts = ['<option value="">Custom / Unregistered Candidate…</option>'].concat(
-      allCandidatesCache.map(c => `<option value="${escapeHtml(c.id)}" data-email="${escapeHtml(c.email)}">${escapeHtml(c.full_name || c.email)} (${escapeHtml(c.email)})</option>`)
-    );
-    sel.innerHTML = opts.join('');
-    if (current) sel.value = current;
-  }
-
-  document.getElementById('voiceCandidateSelect')?.addEventListener('change', (e) => {
-    const opt = e.target.selectedOptions?.[0];
-    const emailEl = document.getElementById('voiceCandidateEmail');
-    if (opt && opt.dataset.email && emailEl) {
-      emailEl.value = opt.dataset.email;
-    }
-  });
-
-  function encodeWavFromAudioBuffer(audioBuffer) {
-    const sampleRate = audioBuffer.sampleRate || 16000;
-    const channelData = audioBuffer.getChannelData(0);
-    const pcm16 = new Int16Array(channelData.length);
-    for (let i = 0; i < channelData.length; i += 1) {
-      const s = Math.max(-1, Math.min(1, channelData[i]));
-      pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-    }
-    const buffer = new ArrayBuffer(44 + pcm16.length * 2);
-    const view = new DataView(buffer);
-    const writeStr = (off, str) => {
-      for (let i = 0; i < str.length; i += 1) view.setUint8(off + i, str.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    view.setUint32(4, 36 + pcm16.length * 2, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    view.setUint32(40, pcm16.length * 2, true);
-    for (let i = 0; i < pcm16.length; i += 1) {
-      view.setInt16(44 + i * 2, pcm16[i], true);
-    }
-    return new Blob([buffer], { type: 'audio/wav' });
-  }
-
-  async function convertBlobToWavOrKeep(rawBlob) {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return { blob: rawBlob, name: 'voice_answer.webm' };
-      const ctx = new AudioCtx();
-      const ab = await rawBlob.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(ab);
-      await ctx.close();
-      return { blob: encodeWavFromAudioBuffer(decoded), name: 'voice_answer.wav' };
-    } catch {
-      return { blob: rawBlob, name: 'voice_answer.webm' };
-    }
-  }
-
-  function showAudioPreview(blob) {
-    const audioEl = document.getElementById('voiceAudioPreview');
-    if (!audioEl || !blob) return;
-    if (audioEl.src && audioEl.src.startsWith('blob:')) URL.revokeObjectURL(audioEl.src);
-    audioEl.src = URL.createObjectURL(blob);
-    audioEl.hidden = false;
-  }
-
-  document.getElementById('voiceStartRecBtn')?.addEventListener('click', async () => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setVoiceMsg('Browser microphone recording is not supported here. Upload a .wav/.webm audio file instead.', true);
-      return;
-    }
-    try {
-      activeMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recordedChunks = [];
-      activeMediaRecorder = new MediaRecorder(activeMediaStream);
-      activeMediaRecorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
-      };
-      activeMediaRecorder.onstop = async () => {
-        const raw = new Blob(recordedChunks, { type: activeMediaRecorder.mimeType || 'audio/webm' });
-        const converted = await convertBlobToWavOrKeep(raw);
-        recordedAudioBlob = converted.blob;
-        recordedAudioFilename = converted.name;
-        showAudioPreview(recordedAudioBlob);
-        setText('voiceRecStatus', `Captured ${recordedAudioFilename} (${formatBytes(recordedAudioBlob.size)})`);
-      };
-      activeMediaRecorder.start();
-
-      // Optional live Web Speech caption assistant if available
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRec) {
-        try {
-          activeSpeechRec = new SpeechRec();
-          activeSpeechRec.continuous = true;
-          activeSpeechRec.interimResults = false;
-          activeSpeechRec.lang = 'en-US';
-          activeSpeechRec.onresult = (ev) => {
-            const box = document.getElementById('voiceTranscriptInput');
-            if (!box) return;
-            const appended = Array.from(ev.results).map(r => r[0]?.transcript || '').join(' ').trim();
-            if (appended) box.value = appended;
-          };
-          activeSpeechRec.start();
-        } catch {
-          activeSpeechRec = null;
-        }
-      }
-
-      document.getElementById('voiceRecDot')?.classList.add('recording');
-      document.getElementById('voiceStartRecBtn').disabled = true;
-      document.getElementById('voiceStopRecBtn').disabled = false;
-      setText('voiceRecStatus', 'Recording microphone… Speak clearly into your mic.');
-      setVoiceMsg('');
-    } catch (err) {
-      setVoiceMsg(`Microphone access denied or unavailable: ${err.message}`, true);
-    }
-  });
-
-  document.getElementById('voiceStopRecBtn')?.addEventListener('click', () => {
-    try {
-      if (activeMediaRecorder && activeMediaRecorder.state !== 'inactive') {
-        activeMediaRecorder.stop();
-      }
-      if (activeMediaStream) {
-        activeMediaStream.getTracks().forEach(t => t.stop());
-        activeMediaStream = null;
-      }
-      if (activeSpeechRec) {
-        try { activeSpeechRec.stop(); } catch { /* ignore */ }
-        activeSpeechRec = null;
-      }
-    } finally {
-      document.getElementById('voiceRecDot')?.classList.remove('recording');
-      document.getElementById('voiceStartRecBtn').disabled = false;
-      document.getElementById('voiceStopRecBtn').disabled = true;
-    }
-  });
-
-  document.getElementById('voiceAudioFileInput')?.addEventListener('change', (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    recordedAudioBlob = f;
-    recordedAudioFilename = f.name;
-    showAudioPreview(f);
-    setText('voiceRecStatus', `Selected file: ${f.name} (${formatBytes(f.size)})`);
-    setVoiceMsg('');
-  });
-
-  document.getElementById('voiceEvaluateBtn')?.addEventListener('click', async () => {
-    const btn = document.getElementById('voiceEvaluateBtn');
-    const candId = document.getElementById('voiceCandidateSelect')?.value || '';
-    const candEmail = (document.getElementById('voiceCandidateEmail')?.value || '').trim();
-    const role = (document.getElementById('voiceRoleInput')?.value || 'General').trim();
-    const keywords = (document.getElementById('voiceKeywordsInput')?.value || '').trim();
-    const resumeScore = (document.getElementById('voiceResumeScoreInput')?.value || '').trim();
-    const transcriptHint = (document.getElementById('voiceTranscriptInput')?.value || '').trim();
-
-    if (!recordedAudioBlob && !transcriptHint) {
-      setVoiceMsg('Record audio, upload a .wav/.webm file, or provide a transcript first.', true);
-      return;
-    }
-
-    btn.disabled = true;
-    setVoiceMsg('Transcribing & scoring voice screening…');
-    try {
-      const fd = new FormData();
-      if (recordedAudioBlob) fd.append('file', recordedAudioBlob, recordedAudioFilename);
-      if (candId) fd.append('candidate_id', candId);
-      if (candEmail) fd.append('candidate_email', candEmail);
-      fd.append('role', role);
-      fd.append('expected_keywords', keywords);
-      if (resumeScore) fd.append('resume_score', resumeScore);
-      if (transcriptHint) fd.append('transcript_hint', transcriptHint);
-
-      const res = await apiFetch('/api/voice/screen', { method: 'POST', body: fd });
-      const card = document.getElementById('voiceResultCard');
-      if (card) card.hidden = false;
-      setText('vrVoiceScore', `${Number(res.voice_score || 0).toFixed(1)}%`);
-      setText('vrResumeScore', `${Number(res.resume_score || 0).toFixed(1)}%`);
-      setText('vrFinalScore', `${Number(res.final_score || 0).toFixed(1)}%`);
-      setText('vrWordCount', `${res.word_count || 0} words`);
-      setText('vrFluencyBonus', `+${Number(res.fluency_bonus || 0).toFixed(0)} fluency bonus`);
-      setText('vrTranscriptText', res.transcript || '—');
-
-      const chipsEl = document.getElementById('vrKeywordsChips');
-      if (chipsEl) {
-        const mHtml = (res.matched_keywords || []).map(k => `<span class="skill-tag-match">&#x2713; ${escapeHtml(k)}</span>`).join('');
-        const xHtml = (res.missing_keywords || []).map(k => `<span class="skill-tag-miss">&#x2715; ${escapeHtml(k)}</span>`).join('');
-        chipsEl.innerHTML = mHtml + xHtml;
-      }
-
-      setVoiceMsg(`Saved (${res.engine}): Voice ${res.voice_score}% • Final Score ${res.final_score}%`);
-      loadVoiceScreenings();
-      loaded.dashboard = false;
-    } catch (err) {
-      setVoiceMsg(err.message || 'Voice screening failed.', true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  async function loadVoiceScreenings() {
+  // ── 5. CANDIDATE VOICE SCREENINGS (REVIEW-ONLY DASHBOARD) ───────────────────
+  async function loadVoiceScreenings({ manualRefresh = false } = {}) {
     const tbody = document.getElementById('voiceScreeningsTbody');
+    const refreshBtn = document.getElementById('btn-refresh-voice-screenings');
     if (!tbody) return;
+    if (manualRefresh && refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = 'Refreshing...';
+    }
     try {
-      const data = await apiFetch('/api/voice/screenings');
+      const data = await apiFetch(`/api/voice/screenings?t=${Date.now()}`, { cache: 'no-store' });
       const rows = data.screenings || [];
       if (!rows.length) {
         tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">No voice screenings recorded yet.</td></tr>`;
@@ -1253,9 +941,16 @@ PyTorch, FastAPI, Kubernetes`;
       }).join('');
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--danger)">Failed to load voice screenings.</td></tr>`;
+    } finally {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = 'Refresh';
+      }
     }
   }
-  document.getElementById('refreshVoiceScreeningsBtn')?.addEventListener('click', loadVoiceScreenings);
+  document.getElementById('btn-refresh-voice-screenings')?.addEventListener('click', () => {
+    loadVoiceScreenings({ manualRefresh: true });
+  });
 
   // ── 7. PIPELINE, SKILL-GAP & ATS ANALYTICS ─────────────────────────────────
   async function loadAnalytics() {

@@ -3,317 +3,7 @@
 'use strict';
 
 (function initMilestone3Admin() {
-  let activeAdminSession = null;
   let cachedInterviewReports = [];
-  window.currentGeneratedInterview = null;
-
-  function selectedRole() {
-    const sel = document.getElementById('intRoleSelect')?.value || 'Data Scientist';
-    if (sel === '__custom__') {
-      return (document.getElementById('intCustomRoleInput')?.value || '').trim() || 'Software Engineer';
-    }
-    return sel;
-  }
-
-  function setMsg(id, text, isError = false) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = text || '';
-    el.className = text ? `msg ${isError ? 'msg-error' : 'msg-ok'}` : 'msg';
-  }
-
-  document.getElementById('intRoleSelect')?.addEventListener('change', (e) => {
-    const wrap = document.getElementById('intCustomRoleWrap');
-    if (wrap) wrap.hidden = e.target.value !== '__custom__';
-  });
-
-  function renderGeneratedQuestions(data) {
-    const wrap = document.getElementById('generatedQuestionsWrap');
-    if (!wrap) return;
-    const qs = data.questions || [];
-    if (!qs.length) {
-      wrap.hidden = true;
-      wrap.innerHTML = '';
-      return;
-    }
-
-    wrap.hidden = false;
-    wrap.innerHTML = `
-      <div class="micro-heading" style="margin-top:0">GENERATED QUESTIONS (${qs.length}) · ${escapeHtml(data.role)} (${escapeHtml(data.difficulty)})</div>
-      <div class="entries-list">
-        ${qs.map(q => `
-          <div class="entry-card" style="background:#FFFFFF">
-            <div class="entry-head">
-              <div>
-                <strong>Q${q.id}. ${escapeHtml(q.question)}</strong>
-                <div class="entry-sub">${escapeHtml(q.category || 'Technical')}</div>
-              </div>
-              <span class="badge badge-admin">${escapeHtml(q.difficulty || data.difficulty)}</span>
-            </div>
-            <div class="chip-group" style="margin-top:8px">
-              ${(q.expected_concepts || []).map(c => `<span class="parsed-skill-tag" style="padding:3px 9px;font-size:11.5px">${escapeHtml(c)}</span>`).join('')}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    `;
-  }
-
-  function clampQuestionCount(val, fallback = 5) {
-    const parsed = parseInt(String(val ?? ''), 10);
-    if (Number.isNaN(parsed)) return fallback;
-    return Math.min(10, Math.max(1, parsed));
-  }
-
-  function bindQuestionCountGuard(inputId) {
-    const el = document.getElementById(inputId);
-    if (!el) return;
-    el.min = '1';
-    el.max = '10';
-    el.step = '1';
-
-    const enforceBounds = (allowEmpty) => {
-      const raw = String(el.value ?? '').trim();
-      if (!raw) {
-        if (!allowEmpty) el.value = '5';
-        return;
-      }
-      const clamped = clampQuestionCount(raw, 5);
-      if (String(clamped) !== raw) {
-        el.value = String(clamped);
-      }
-    };
-
-    el.addEventListener('keydown', (event) => {
-      if (event.key === 'ArrowUp' && Number(el.value || 0) >= 10) {
-        event.preventDefault();
-        el.value = '10';
-      } else if (event.key === 'ArrowDown' && el.value !== '' && Number(el.value) <= 1) {
-        event.preventDefault();
-        el.value = '1';
-      }
-    });
-    el.addEventListener('input', () => enforceBounds(true));
-    el.addEventListener('change', () => enforceBounds(false));
-    el.addEventListener('paste', () => setTimeout(() => enforceBounds(false), 0));
-  }
-
-  function clearAdminSimulator() {
-    activeAdminSession = null;
-    const panel = document.getElementById('adminSimulatorPanel');
-    const body = document.getElementById('adminSimQuestionsBody');
-    if (panel) panel.hidden = true;
-    if (body) body.innerHTML = '';
-    setText('adminSimMeta', '');
-    setMsg('adminSimStatusMsg', '');
-  }
-
-  function matchesGeneratedInterview(saved, role, difficulty, count) {
-    if (!saved || !Array.isArray(saved.questions)) return false;
-    const norm = (val) => String(val || '').trim().toLowerCase();
-    return (
-      saved.questions.length === count &&
-      Number(saved.count) === count &&
-      (norm(saved.role) === norm(role) || norm(saved.requestedRole) === norm(role)) &&
-      norm(saved.difficulty) === norm(difficulty)
-    );
-  }
-
-  bindQuestionCountGuard('intCountInput');
-
-  document.getElementById('generateQuestionsBtn')?.addEventListener('click', async () => {
-    const btn = document.getElementById('generateQuestionsBtn');
-    const role = selectedRole();
-    const difficulty = document.getElementById('intDifficultySelect')?.value || 'Medium';
-    const countInput = document.getElementById('intCountInput');
-    const count = clampQuestionCount(countInput?.value, 5);
-    if (countInput) countInput.value = String(count);
-    btn.disabled = true;
-    setMsg('intGenStatusMsg', `Generating ${difficulty} questions for ${role}…`);
-    try {
-      const data = await apiFetch('/api/interview/generate-questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role, difficulty, count }),
-      });
-      const qs = Array.isArray(data.questions) ? data.questions : [];
-      window.currentGeneratedInterview = {
-        requestedRole: role,
-        role: data.role,
-        difficulty: data.difficulty,
-        count: Number(data.count || qs.length),
-        engine: data.engine || 'Ready',
-        questions: qs,
-      };
-      clearAdminSimulator();
-      renderGeneratedQuestions(data);
-      setMsg('intGenStatusMsg', `Generated ${data.count} ${data.difficulty} questions for ${data.role}.`);
-    } catch (err) {
-      setMsg('intGenStatusMsg', err.message || 'Failed to generate questions.', true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  function renderAdminSimulator(session) {
-    activeAdminSession = session;
-    const panel = document.getElementById('adminSimulatorPanel');
-    const body = document.getElementById('adminSimQuestionsBody');
-    if (!panel || !body) return;
-    panel.hidden = false;
-    const qTotal = (session.questions || []).length;
-    setText(
-      'adminSimMeta',
-      `${session.job_role} (${session.difficulty}) · ${qTotal} Question${qTotal === 1 ? '' : 's'} · Session ${session.session_id.slice(0, 8)}`
-    );
-    setMsg('adminSimStatusMsg', '');
-
-    body.innerHTML = (session.questions || []).map(q => `
-      <div class="entry-card" style="background:#FFFFFF" id="adminSimQCard-${q.id}">
-        <div class="entry-head">
-          <strong>Q${q.id}. ${escapeHtml(q.question)}</strong>
-          <span class="badge badge-muted" id="adminSimScoreBadge-${q.id}">Pending</span>
-        </div>
-        <div class="chip-group" style="margin:6px 0 10px">
-          ${(q.expected_concepts || []).map(c => `<span class="parsed-skill-tag" style="padding:2px 8px;font-size:11px">${escapeHtml(c)}</span>`).join('')}
-        </div>
-        <div class="field" style="margin-bottom:8px">
-          <textarea id="adminSimAns-${q.id}" rows="3" style="min-height:76px" placeholder="Enter candidate answer to evaluate…"></textarea>
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <button type="button" class="btn-secondary btn-sm" data-admin-eval-q="${q.id}">Evaluate Answer</button>
-          <span id="adminSimFb-${q.id}" style="font-size:12.5px;color:#475569"></span>
-        </div>
-        <div class="chip-group" id="adminSimChips-${q.id}" style="margin-top:8px"></div>
-      </div>
-    `).join('');
-
-    body.querySelectorAll('button[data-admin-eval-q]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (!activeAdminSession) return;
-        const qid = Number(btn.dataset.adminEvalQ);
-        const ans = (document.getElementById(`adminSimAns-${qid}`)?.value || '').trim();
-        if (!ans) {
-          setMsg('adminSimStatusMsg', `Please enter an answer for Q${qid} before evaluating.`, true);
-          return;
-        }
-        btn.disabled = true;
-        btn.textContent = 'Evaluating…';
-        try {
-          const res = await apiFetch('/api/interview/submit-answer', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ session_id: activeAdminSession.session_id, question_id: qid, answer: ans }),
-          });
-          const ev = res.evaluation || {};
-          const badge = document.getElementById(`adminSimScoreBadge-${qid}`);
-          if (badge) {
-            badge.textContent = `${Number(ev.score || 0).toFixed(1)}%`;
-            badge.className = `badge mono ${ev.score >= 80 ? 'badge-ok' : (ev.score >= 60 ? 'badge-admin' : 'badge-warn')}`;
-          }
-          setText(`adminSimFb-${qid}`, ev.feedback || '');
-          const chipsWrap = document.getElementById(`adminSimChips-${qid}`);
-          if (chipsWrap) {
-            const mHtml = (ev.matched_concepts || []).map(c => `<span class="skill-tag-match">&#x2713; ${escapeHtml(c)}</span>`).join('');
-            const xHtml = (ev.missing_concepts || []).map(c => `<span class="skill-tag-miss">&#x2715; ${escapeHtml(c)}</span>`).join('');
-            chipsWrap.innerHTML = mHtml + xHtml;
-          }
-        } catch (err) {
-          setMsg('adminSimStatusMsg', err.message || 'Evaluation failed.', true);
-        } finally {
-          btn.disabled = false;
-          btn.textContent = 'Evaluate Answer';
-        }
-      });
-    });
-  }
-
-  document.getElementById('startAdminSimBtn')?.addEventListener('click', async () => {
-    const btn = document.getElementById('startAdminSimBtn');
-    const role = selectedRole();
-    const difficulty = document.getElementById('intDifficultySelect')?.value || 'Medium';
-    const countInput = document.getElementById('intCountInput');
-    const count = clampQuestionCount(countInput?.value, 5);
-    if (countInput) countInput.value = String(count);
-    const candidate_name = (document.getElementById('adminSimCandName')?.value || 'HR Preview Candidate').trim();
-    const candidate_email = (document.getElementById('adminSimCandEmail')?.value || 'preview@candidate.io').trim();
-
-    btn.disabled = true;
-    clearAdminSimulator();
-    setMsg('intGenStatusMsg', 'Starting interactive interview simulator…');
-    try {
-      let interviewSpec = window.currentGeneratedInterview;
-      if (!matchesGeneratedInterview(interviewSpec, role, difficulty, count)) {
-        setMsg('intGenStatusMsg', `Generating ${count} ${difficulty} questions for ${role} & launching simulator…`);
-        const fresh = await apiFetch('/api/interview/generate-questions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role, difficulty, count }),
-        });
-        const freshQs = Array.isArray(fresh.questions) ? fresh.questions : [];
-        interviewSpec = {
-          requestedRole: role,
-          role: fresh.role,
-          difficulty: fresh.difficulty,
-          count: Number(fresh.count || freshQs.length),
-          engine: fresh.engine || 'Ready',
-          questions: freshQs,
-        };
-        window.currentGeneratedInterview = interviewSpec;
-        renderGeneratedQuestions(fresh);
-      }
-
-      const ats_provider = document.getElementById('adminSimAtsSelect')?.value || 'greenhouse';
-      const session = await apiFetch('/api/interview/start-interview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: interviewSpec.role,
-          difficulty: interviewSpec.difficulty,
-          count: interviewSpec.count,
-          engine: interviewSpec.engine,
-          questions: interviewSpec.questions,
-          candidate_name,
-          candidate_email,
-          ats_provider,
-        }),
-      });
-      renderAdminSimulator(session);
-      setMsg(
-        'intGenStatusMsg',
-        `Simulator synced: ${session.job_role} (${session.difficulty}) · ${(session.questions || []).length} questions.`
-      );
-    } catch (err) {
-      setMsg('intGenStatusMsg', err.message || 'Failed to start simulator.', true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  document.getElementById('adminSimCompleteBtn')?.addEventListener('click', async () => {
-    if (!activeAdminSession) return;
-    const btn = document.getElementById('adminSimCompleteBtn');
-    const ats_provider = document.getElementById('adminSimAtsSelect')?.value || 'greenhouse';
-    btn.disabled = true;
-    btn.textContent = 'Finalizing & Updating ATS…';
-    try {
-      const report = await apiFetch('/api/interview/final-report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: activeAdminSession.session_id, ats_provider }),
-      });
-      const pushedLabel = report.ats_update?.ats_status || report.Recommendation;
-      setMsg('adminSimStatusMsg', `Report saved (${report['Overall Score']}% · ${pushedLabel}) and pushed to ${ats_provider.toUpperCase()}.`);
-      activeAdminSession = null;
-      await loadAdminInterviewReports();
-      if (window.loadAdminAtsTab) window.loadAdminAtsTab();
-    } catch (err) {
-      setMsg('adminSimStatusMsg', err.message || 'Failed to complete interview.', true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Complete Interview & Push ATS Status';
-    }
-  });
 
   function openInterviewReportDrawer(reportId) {
     const rep = cachedInterviewReports.find(r => String(r.report_id) === String(reportId));
@@ -359,7 +49,9 @@
                 <strong>Q${item.question_id}. ${escapeHtml(item.question)}</strong>
                 <span class="badge mono ${item.score >= 80 ? 'badge-ok' : (item.score >= 60 ? 'badge-admin' : 'badge-warn')}">${Number(item.score).toFixed(1)}%</span>
               </div>
-              ${item.answer ? `<div class="entry-desc" style="color:#0F172A"><strong>Answer:</strong> ${escapeHtml(item.answer)}</div>` : ''}
+              ${item.question_type === 'mcq'
+                ? `<div class="entry-desc" style="color:#0F172A"><strong>Selected:</strong> ${escapeHtml(item.selected_option || item.answer || 'None')} · <strong>Correct Answer:</strong> ${escapeHtml(item.correct_option || '—')}</div>`
+                : (item.answer ? `<div class="entry-desc" style="color:#0F172A"><strong>Answer:</strong> ${escapeHtml(item.answer)}</div>` : '')}
               <div class="entry-sub" style="margin-top:6px"><strong>Feedback:</strong> ${escapeHtml(item.feedback)}</div>
             </div>
           `).join('')}
@@ -558,27 +250,40 @@
         onConfirm: executeDelete,
       });
     } else if (window.confirm(message)) {
-      executeDelete().catch(err => setMsg('intGenStatusMsg', err.message || 'Delete failed.', true));
+      executeDelete().catch(err => window.alert(err.message || 'Delete failed.'));
     }
   }
 
-  async function loadAdminInterviewReports() {
+  async function loadAdminInterviewReports({ manualRefresh = false } = {}) {
     const body = document.getElementById('interviewReportsBody');
+    const refreshBtn = document.getElementById('refreshInterviewReportsBtn');
     if (!body) return;
-    body.innerHTML = `<div style="padding:20px"><div class="skeleton" style="height:48px"></div></div>`;
+    if (manualRefresh && refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = 'Refreshing...';
+    } else {
+      body.innerHTML = `<div style="padding:20px"><div class="skeleton" style="height:48px"></div></div>`;
+    }
 
     try {
-      const data = await apiFetch('/api/interview/reports');
+      const data = await apiFetch(`/api/interview/reports?t=${Date.now()}`, { cache: 'no-store' });
       const reports = data.reports || [];
       cachedInterviewReports = reports;
 
       applyInterviewProviderFilter(window.activeInterviewAtsFilter);
     } catch (err) {
       body.innerHTML = `<div style="text-align:center;padding:24px;color:var(--danger)">Failed to load interview reports: ${escapeHtml(err.message)}</div>`;
+    } finally {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = 'Refresh Reports';
+      }
     }
   }
 
-  document.getElementById('refreshInterviewReportsBtn')?.addEventListener('click', loadAdminInterviewReports);
+  document.getElementById('refreshInterviewReportsBtn')?.addEventListener('click', () => {
+    loadAdminInterviewReports({ manualRefresh: true });
+  });
 
   window.loadAdminInterviewTab = loadAdminInterviewReports;
 })();

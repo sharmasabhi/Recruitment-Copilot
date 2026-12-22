@@ -52,11 +52,6 @@
         <span class="nav-label">Users &amp; Roles</span>
       </button>
 
-      <button type="button" class="nav-item" data-page="parser-logs">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
-        <span class="nav-label">Parser &amp; Pipeline Logs</span>
-      </button>
-
       <button type="button" class="nav-item" data-page="feature-flags">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
         <span class="nav-label">Voice &amp; Feature Flags</span>
@@ -65,11 +60,6 @@
       <button type="button" class="nav-item" data-page="uat-audit">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         <span class="nav-label">UAT &amp; Satisfaction</span>
-      </button>
-
-      <button type="button" class="nav-item" data-page="deployment-health">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-        <span class="nav-label">Deployment &amp; Health</span>
       </button>
 
       <button type="button" class="nav-item" data-page="settings">
@@ -109,7 +99,6 @@
       </div>
 
       <div class="topbar-right">
-        <span class="badge badge-admin">ADMIN</span>
         <button type="button" class="btn-secondary btn-sm" id="topbarSignOutBtn">Sign Out</button>
       </div>
     </header>
@@ -121,7 +110,6 @@
           <h2>System &amp; Operations Overview</h2>
           <p>Role distribution, parser ingestion health, voice feature flags, UAT target compliance, and runtime telemetry.</p>
         </div>
-        <button type="button" class="btn-secondary btn-sm" id="refreshAdminOverviewBtn">Refresh</button>
       </div>
 
       <div class="grid-5" id="overviewStatsGrid">
@@ -189,12 +177,11 @@
                   <th>Name</th>
                   <th>Email</th>
                   <th>Role</th>
-                  <th>Status</th>
                   <th>Created / Last Active</th>
                 </tr>
               </thead>
               <tbody id="recentAccountsTbody">
-                <tr><td colspan="5"><div class="skeleton" style="height:26px;margin:8px 0"></div></td></tr>
+                <tr><td colspan="4"><div class="skeleton" style="height:26px;margin:8px 0"></div></td></tr>
               </tbody>
             </table>
           </div>
@@ -251,77 +238,6 @@
             </thead>
             <tbody id="usersTableTbody">
               <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading accounts…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── 3. PARSER & PIPELINE LOGS ─────────────────────────── -->
-    <section class="page-section page-body" id="view-admin-parser-logs" hidden>
-      <div class="matching-header-row">
-        <div>
-          <h1>Parser &amp; Pipeline Logs</h1>
-          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Read-only ingestion telemetry across PDF &amp; DOCX parsing runs, latency, skill extraction counts, and error recovery.</p>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-secondary btn-sm" id="clearFailedParserLogsBtn">Clear Failed Logs</button>
-          <button type="button" class="btn-secondary btn-sm" id="refreshParserLogsBtn">Refresh</button>
-        </div>
-      </div>
-
-      <div class="grid-4" style="margin-bottom:16px">
-        <div class="metric-card">
-          <div class="metric-label">Total Parse Jobs</div>
-          <div class="metric-value mono" id="plTotalJobs">0</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Success Rate</div>
-          <div class="metric-value mono" style="color:var(--success-bright)" id="plSuccessRate">100%</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Failed Jobs</div>
-          <div class="metric-value mono" id="plFailedCount">0</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Avg Parse Latency</div>
-          <div class="metric-value mono" id="plAvgLatency">—</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
-          <div class="filter-pills" id="parserStatusPills" style="margin:0">
-            <button type="button" class="filter-pill active" data-pl-status="all">All Statuses</button>
-            <button type="button" class="filter-pill" data-pl-status="parsed">Parsed</button>
-            <button type="button" class="filter-pill" data-pl-status="failed">Failed</button>
-          </div>
-          <div class="filter-pills" id="parserTypePills" style="margin:0">
-            <button type="button" class="filter-pill active" data-pl-type="all">All Types</button>
-            <button type="button" class="filter-pill" data-pl-type="pdf">PDF</button>
-            <button type="button" class="filter-pill" data-pl-type="docx">DOCX</button>
-          </div>
-        </div>
-
-        <p class="msg" id="parserLogsMsg"></p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>File Name</th>
-                <th>Candidate</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th>Latency</th>
-                <th>Skills</th>
-                <th>Error / Notes</th>
-                <th>Timestamp</th>
-                <th style="text-align:right">Action</th>
-              </tr>
-            </thead>
-            <tbody id="parserLogsTbody">
-              <tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted)">Loading parser logs…</td></tr>
             </tbody>
           </table>
         </div>
@@ -457,48 +373,6 @@
       </div>
     </section>
 
-    <!-- ── 6. DEPLOYMENT & HEALTH ────────────────────────────── -->
-    <section class="page-section page-body" id="view-admin-deployment-health" hidden>
-      <div class="matching-header-row">
-        <div>
-          <h1>Deployment &amp; System Health</h1>
-          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Live FastAPI runtime uptime, database ping latency, AI engines, and Streamlit deployment verification.</p>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <span class="badge badge-admin" id="healthReleaseBadge">Milestone 4 · v1.0</span>
-          <button type="button" class="btn btn-sm" id="runHealthCheckBtn">Run Health Check</button>
-        </div>
-      </div>
-
-      <div class="grid-4" style="margin-bottom:16px">
-        <div class="metric-card">
-          <div class="metric-label">API Status &amp; Uptime</div>
-          <div class="metric-value mono" id="dhApiStatus">—</div>
-          <div class="metric-sub" id="dhUptimeSub">FastAPI uptime</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Database Ping</div>
-          <div class="metric-value mono" id="dhDbStatus">—</div>
-          <div class="metric-sub" id="dhDbLatencySub">Query latency</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Streamlit Dashboard</div>
-          <div class="metric-value mono" id="dhStreamlitStatus" style="font-size:20px">—</div>
-          <div class="metric-sub"><a id="dhStreamlitLink" href="http://localhost:8501" target="_blank" rel="noopener">http://localhost:8501</a></div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Runtime Environment</div>
-          <div class="metric-value mono" id="dhPythonVer">—</div>
-          <div class="metric-sub" id="dhEnginesSub">Embedding &amp; Speech engines</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h3>Live Service Verification Snapshot</h3></div>
-        <div class="settings-info-grid" id="dhDetailsGrid"></div>
-      </div>
-    </section>
-
     <!-- ── 7. SETTINGS ───────────────────────────────────────── -->
     <section class="page-section page-body" id="view-admin-settings" hidden>
       <div class="page-head">
@@ -522,6 +396,6 @@
 </div><!-- /app-layout -->
 
 <script src="js/auth.js?v=8"></script>
-<script src="js/admin.js?v=15"></script>
+<script src="js/admin.js?v=20"></script>
 </body>
 </html>

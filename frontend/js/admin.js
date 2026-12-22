@@ -7,10 +7,8 @@ const ADMIN_SIDEBAR_KEY = 'rc_admin_sidebar_collapsed';
 const PAGE_TITLES = {
   dashboard:           'Dashboard',
   'users-roles':       'Users & Roles',
-  'parser-logs':       'Parser & Pipeline Logs',
   'feature-flags':     'Voice & Feature Flags',
   'uat-audit':         'UAT & Satisfaction',
-  'deployment-health': 'Deployment & Health',
   settings:            'Settings',
 };
 
@@ -27,17 +25,13 @@ const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
 const pageSections = {
   dashboard:           document.getElementById('view-admin-dashboard'),
   'users-roles':       document.getElementById('view-admin-users-roles'),
-  'parser-logs':       document.getElementById('view-admin-parser-logs'),
   'feature-flags':     document.getElementById('view-admin-feature-flags'),
   'uat-audit':         document.getElementById('view-admin-uat-audit'),
-  'deployment-health': document.getElementById('view-admin-deployment-health'),
   settings:            document.getElementById('view-admin-settings'),
 };
 
 let currentAdmin = null;
 let usersRoleFilter = 'all';
-let parserStatusFilter = 'all';
-let parserTypeFilter = 'all';
 let usersSearchTimer = null;
 const loaded = {};
 
@@ -130,6 +124,7 @@ mobileMenuBtn?.addEventListener('click', () => {
 sidebarOverlay?.addEventListener('click', closeMobileMenu);
 
 function resolveAdminPage(page) {
+  if (page === 'parser-logs' || page === 'deployment-health') return 'dashboard';
   return pageSections[page] ? page : 'dashboard';
 }
 
@@ -167,68 +162,70 @@ function loadPageData(page) {
     loadOverview();
   } else if (page === 'users-roles') {
     loadUsersRoles();
-  } else if (page === 'parser-logs') {
-    loadParserLogs();
   } else if (page === 'feature-flags') {
     loadFeatureFlags();
   } else if (page === 'uat-audit') {
     loadUatAudit();
-  } else if (page === 'deployment-health') {
-    loadDeploymentHealth();
   }
 }
 
 // ── 1. SYSTEM OVERVIEW DASHBOARD ─────────────────────────────────────────────
 async function loadOverview() {
+  const ts = Date.now();
+  const noCacheOpts = { cache: 'no-store' };
+
   try {
-    const [overview, usersData] = await Promise.all([
-      apiFetch('/api/admin/overview'),
-      apiFetch('/api/admin/users').catch(() => ({ users: [], counts: {} })),
+    const [usersData, parserData, flagsData, uatData, healthData] = await Promise.all([
+      apiFetch(`/api/admin/users?t=${ts}`, noCacheOpts),
+      apiFetch(`/api/admin/parser-logs?t=${ts}`, noCacheOpts),
+      apiFetch(`/api/admin/feature-flags?t=${ts}`, noCacheOpts),
+      apiFetch(`/api/admin/uat-audit?t=${ts}`, noCacheOpts),
+      apiFetch(`/api/admin/health?t=${ts}`, noCacheOpts),
     ]);
-    const stats = overview.stats || {};
+
     const counts = usersData.counts || {};
-
-    const totalUsers = counts.total ?? stats.total_users ?? 0;
-    const adminsCnt = counts.admin ?? stats.total_admins ?? 0;
-    const hrCnt = counts.hr_manager ?? stats.total_hr_managers ?? 0;
-    const candCnt = counts.candidate ?? stats.total_candidates ?? 0;
-
+    const totalUsers = counts.total ?? (usersData.users || []).length;
+    const adminsCnt = counts.admin ?? 0;
+    const hrCnt = counts.hr_manager ?? 0;
+    const candCnt = counts.candidate ?? 0;
     setText('statTotalUsers', String(totalUsers));
     setText('statUsersByRoleSub', `${adminsCnt} Admin · ${hrCnt} HR · ${candCnt} Candidate`);
 
-    const pRate = stats.parser_success_rate ?? 100;
+    const pSum = parserData.summary || {};
+    const pRate = pSum.success_rate_pct ?? 100;
     setText('statParserSuccessRate', `${Number(pRate).toFixed(1)}%`);
-    setText('statTotalResumesSub', `${stats.parsed_resumes ?? 0} parsed / ${stats.total_resumes ?? 0} total`);
+    setText('statTotalResumesSub', `${pSum.parsed_count ?? 0} parsed / ${pSum.total_jobs ?? 0} total`);
 
-    setText('statActiveFlags', `${stats.active_feature_flags_count ?? 0} / 2`);
-    setText('statVoiceFlagSub', stats.voice_screening_enabled ? 'Voice Screening: Enabled' : 'Voice Screening: Disabled');
+    const flags = flagsData.flags || {};
+    const activeFlagsCount = ['voice_screening_enabled', 'whisper_local_enabled'].filter(k => Boolean(flags[k])).length;
+    setText('statActiveFlags', `${activeFlagsCount} / 2`);
+    setText('statVoiceFlagSub', flags.voice_screening_enabled ? 'Voice Screening: Enabled' : 'Voice Screening: Disabled');
 
-    const fbCnt = stats.feedback_responses ?? 0;
-    const satPct = Number(stats.user_satisfaction_pct ?? 0);
+    const fbCnt = Number(uatData.total_responses ?? 0);
+    const satPct = Number(uatData.satisfaction_pct ?? 0);
     setText('statUatScore', fbCnt ? `${satPct.toFixed(1)}%` : '—');
     setText('statUatSub', fbCnt ? (satPct >= 85 ? `PASS ≥85% (${fbCnt} votes)` : `Below 85% (${fbCnt} votes)`) : 'No UAT ratings yet');
 
-    setText('statServiceHealth', stats.service_health_status || 'Healthy');
-    setText('statServiceHealthSub', `Embedding: ${stats.embedding_backend || 'ready'}`);
+    const dbLat = healthData.database?.latency_ms;
+    setText('statServiceHealth', healthData.status || 'Healthy');
+    setText('statServiceHealthSub', dbLat !== null && dbLat !== undefined ? `DB ${dbLat} ms · ${healthData.embedding_backend || 'ready'}` : (healthData.embedding_backend || 'ready'));
 
     renderRecentAccounts(usersData.users || []);
-    renderRecentResumeTimeline(overview.recent_resume_activity || []);
+    renderRecentResumeTimeline((parserData.logs || []).slice(0, 8));
   } catch (err) {
     console.error('Overview load failed:', err);
   }
 }
-document.getElementById('refreshAdminOverviewBtn')?.addEventListener('click', loadOverview);
 
 function renderRecentAccounts(list) {
   const tbody = document.getElementById('recentAccountsTbody');
   if (!tbody) return;
   const recent = (list || []).slice(0, 8);
   if (!recent.length) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--text-muted)">No accounts found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--text-muted)">No accounts found.</td></tr>`;
     return;
   }
   tbody.innerHTML = recent.map(u => {
-    const active = u.is_active !== false;
     const displayName = u.name || u.full_name || '—';
     const createdStr = formatDate(u.created_at);
     const activeStr = formatDate(u.last_active || u.created_at);
@@ -237,7 +234,6 @@ function renderRecentAccounts(list) {
         <td><strong>${escapeHtml(displayName)}</strong></td>
         <td style="font-size:13px;color:var(--text-muted)">${escapeHtml(u.email)}</td>
         <td>${roleBadge(u.role)}</td>
-        <td><span class="badge ${active ? 'badge-ok' : 'badge-err'}">${active ? 'Active' : 'Inactive'}</span></td>
         <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${escapeHtml(createdStr)} · ${escapeHtml(activeStr)}</td>
       </tr>
     `;
@@ -445,100 +441,6 @@ document.getElementById('usersSearchInput')?.addEventListener('input', () => {
 });
 document.getElementById('refreshUsersBtn')?.addEventListener('click', loadUsersRoles);
 
-// ── 3. PARSER & PIPELINE LOGS ────────────────────────────────────────────────
-async function loadParserLogs() {
-  const tbody = document.getElementById('parserLogsTbody');
-  if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="9"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
-  try {
-    const qs = new URLSearchParams({ status: parserStatusFilter, file_type: parserTypeFilter });
-    const data = await apiFetch(`/api/admin/parser-logs?${qs.toString()}`);
-    const logs = data.logs || [];
-    const sum = data.summary || {};
-
-    setText('plTotalJobs', String(sum.total_jobs ?? 0));
-    setText('plSuccessRate', `${Number(sum.success_rate_pct ?? 100).toFixed(1)}%`);
-    setText('plFailedCount', String(sum.failed_count ?? 0));
-    setText('plAvgLatency', sum.avg_latency_ms !== null && sum.avg_latency_ms !== undefined ? `${sum.avg_latency_ms} ms` : '—');
-
-    if (!logs.length) {
-      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted)">No parser logs match the active filters.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = logs.map(r => `
-      <tr>
-        <td style="font-weight:500">${escapeHtml(r.file_name || '—')}</td>
-        <td>
-          <strong>${escapeHtml(r.candidate_name || '—')}</strong>
-          ${r.candidate_email ? `<div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email)}</div>` : ''}
-        </td>
-        <td><span class="badge badge-muted mono">${escapeHtml(String(r.file_type || '').toUpperCase())}</span></td>
-        <td>${resumeBadge(r.upload_status)}</td>
-        <td class="mono">${r.parse_duration_ms !== null && r.parse_duration_ms !== undefined ? `${r.parse_duration_ms} ms` : '—'}</td>
-        <td class="mono">${r.extracted_skill_count ?? 0}</td>
-        <td style="font-size:12.5px;color:${r.error_message ? 'var(--danger)' : 'var(--text-muted)'};max-width:220px">${escapeHtml(r.error_message || 'OK')}</td>
-        <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${formatDateTime(r.parsed_at || r.created_at)}</td>
-        <td style="text-align:right">
-          ${r.can_retry
-            ? `<button type="button" class="btn-secondary btn-sm" data-retry-log="${escapeHtml(r.id)}">Retry</button>`
-            : '<span style="font-size:12px;color:var(--text-muted)">—</span>'}
-        </td>
-      </tr>
-    `).join('');
-
-    tbody.querySelectorAll('button[data-retry-log]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const lid = btn.dataset.retryLog;
-        btn.disabled = true;
-        btn.textContent = 'Retrying…';
-        try {
-          const res = await apiFetch(`/api/admin/parser-logs/${encodeURIComponent(lid)}/retry`, { method: 'POST' });
-          setMsg('parserLogsMsg', `Re-parsed successfully in ${res.parse_duration_ms} ms (${res.extracted_skill_count} skills).`);
-          loadParserLogs();
-          loadOverview();
-        } catch (err) {
-          setMsg('parserLogsMsg', err.message || 'Retry failed.', true);
-          btn.disabled = false;
-          btn.textContent = 'Retry';
-        }
-      });
-    });
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--danger)">Failed to load parser logs: ${escapeHtml(err.message)}</td></tr>`;
-  }
-}
-
-document.querySelectorAll('#parserStatusPills .filter-pill').forEach(pill => {
-  pill.addEventListener('click', () => {
-    parserStatusFilter = pill.dataset.plStatus || 'all';
-    document.querySelectorAll('#parserStatusPills .filter-pill').forEach(p => {
-      p.classList.toggle('active', p.dataset.plStatus === parserStatusFilter);
-    });
-    loadParserLogs();
-  });
-});
-document.querySelectorAll('#parserTypePills .filter-pill').forEach(pill => {
-  pill.addEventListener('click', () => {
-    parserTypeFilter = pill.dataset.plType || 'all';
-    document.querySelectorAll('#parserTypePills .filter-pill').forEach(p => {
-      p.classList.toggle('active', p.dataset.plType === parserTypeFilter);
-    });
-    loadParserLogs();
-  });
-});
-document.getElementById('refreshParserLogsBtn')?.addEventListener('click', loadParserLogs);
-document.getElementById('clearFailedParserLogsBtn')?.addEventListener('click', async () => {
-  try {
-    const res = await apiFetch('/api/admin/parser-logs/failed', { method: 'DELETE' });
-    setMsg('parserLogsMsg', `Cleared ${res.cleared_count ?? 0} failed log row(s).`);
-    loadParserLogs();
-    loadOverview();
-  } catch (err) {
-    setMsg('parserLogsMsg', err.message || 'Failed to clear logs.', true);
-  }
-});
-
 // ── 4. VOICE & FEATURE FLAGS ─────────────────────────────────────────────────
 function renderFeatureFlagsUi(data) {
   const f = data?.flags || {};
@@ -671,48 +573,6 @@ document.getElementById('exportUatCsvBtn')?.addEventListener('click', async () =
     console.error('CSV export failed:', err);
   }
 });
-
-// ── 6. DEPLOYMENT & HEALTH ───────────────────────────────────────────────────
-async function loadDeploymentHealth() {
-  try {
-    const data = await apiFetch('/api/admin/health');
-    const db = data.database || {};
-    const st = data.streamlit || {};
-    const sp = data.speech_service || {};
-
-    setText('healthReleaseBadge', data.release || 'Milestone 4 · v1.0');
-    setText('dhApiStatus', data.status || 'Healthy');
-    setText('dhUptimeSub', `Uptime: ${formatUptime(data.uptime_seconds)}`);
-    setText('dhDbStatus', db.connected ? 'Connected' : 'Disconnected');
-    setText('dhDbLatencySub', db.latency_ms !== null && db.latency_ms !== undefined ? `Latency: ${db.latency_ms} ms` : (db.error || '—'));
-
-    setText('dhStreamlitStatus', st.reachable ? 'Online' : 'Offline');
-    const link = document.getElementById('dhStreamlitLink');
-    if (link && st.url) {
-      link.href = st.url;
-      link.textContent = st.url;
-    }
-
-    setText('dhPythonVer', `Py ${data.python_version || '—'}`);
-    setText('dhEnginesSub', `Speech: ${sp.status || 'Ready'}`);
-
-    const grid = document.getElementById('dhDetailsGrid');
-    if (grid) {
-      grid.innerHTML = `
-        <div class="settings-info-item"><span>Release Milestone</span><strong>${escapeHtml(data.release || 'Milestone 4 · v1.0')}</strong></div>
-        <div class="settings-info-item"><span>Embedding Engine</span><strong>${escapeHtml(data.embedding_backend || '—')}</strong></div>
-        <div class="settings-info-item"><span>Speech Active Mode</span><strong>${escapeHtml(sp.active_mode || '—')}</strong></div>
-        <div class="settings-info-item"><span>Voice Screening Flag</span><strong>${data.voice_screening_enabled ? 'Enabled' : 'Disabled'}</strong></div>
-        <div class="settings-info-item"><span>DB Query Latency</span><strong class="mono">${db.latency_ms ?? '—'} ms</strong></div>
-        <div class="settings-info-item"><span>Streamlit Endpoint</span><strong>${escapeHtml(st.url || 'http://localhost:8501')} (${st.reachable ? '200 OK' : 'Not Running'})</strong></div>
-      `;
-    }
-  } catch (err) {
-    setText('dhApiStatus', 'Error');
-    console.error('Health check failed:', err);
-  }
-}
-document.getElementById('runHealthCheckBtn')?.addEventListener('click', loadDeploymentHealth);
 
 // ── LOGOUT & BOOTSTRAP ───────────────────────────────────────────────────────
 adminLogoutBtn?.addEventListener('click', () => signOut());

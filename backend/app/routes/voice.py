@@ -14,6 +14,7 @@ from app.db import get_db_connection
 from app.m4_store import ensure_milestone4_tables, get_feature_flags
 from app.routes.matching import get_cached_candidate_score
 from voice_screener import (
+    DEFAULT_VOICE_KEYWORDS,
     SUPPORTED_AUDIO_EXTENSIONS,
     compute_final_score,
     evaluate_voice_answer,
@@ -174,7 +175,12 @@ def voice_feature_status(current_user: dict = Depends(get_current_user)):
                 )
                 my_rows = cur.fetchall()
 
-        prompt_cfg = _VOICE_ROLE_PROMPTS.get(assigned_role, _VOICE_ROLE_PROMPTS["Backend Developer"])
+        prompt_cfg = _VOICE_ROLE_PROMPTS.get(assigned_role)
+        if not prompt_cfg:
+            prompt_cfg = {
+                "prompt": f"Describe your hands-on experience, key tools/technologies, and a challenging problem you solved as a {assigned_role}.",
+                "keywords": list(DEFAULT_VOICE_KEYWORDS),
+            }
         payload.update({
             "assigned_role": assigned_role,
             "prompt_question": prompt_cfg["prompt"],
@@ -298,7 +304,13 @@ async def screen_voice_candidate(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if role.lower() == "other":
+        raise HTTPException(status_code=400, detail="Please specify a custom target role name.")
+
     keywords = parse_expected_keywords(expected_keywords_raw)
+    if not keywords:
+        preset_cfg = _VOICE_ROLE_PROMPTS.get(role)
+        keywords = list(preset_cfg["keywords"]) if preset_cfg else list(DEFAULT_VOICE_KEYWORDS)
     eval_res = evaluate_voice_answer(transcript, keywords)
 
     with get_db_connection() as conn:

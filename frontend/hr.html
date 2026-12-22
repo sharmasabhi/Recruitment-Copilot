@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HR Manager · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
 
@@ -56,7 +56,7 @@
 
 <div class="app-layout" id="hrApp" hidden>
 
-  <!-- ══ LEFT SIDEBAR (HR MANAGER — 8 ITEMS + LOGOUT) ══════════ -->
+  <!-- ══ LEFT SIDEBAR (HR MANAGER — 7 ITEMS + LOGOUT) ══════════ -->
   <aside class="sidebar" id="sidebar" role="navigation" aria-label="HR Manager navigation">
     <div class="sidebar-header">
       <div class="sidebar-brand">
@@ -76,11 +76,6 @@
       <button type="button" class="nav-item" data-page="candidates">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span class="nav-label">Candidates</span>
-      </button>
-
-      <button type="button" class="nav-item" data-page="screening">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
-        <span class="nav-label">Resume Screening</span>
       </button>
 
       <button type="button" class="nav-item" data-page="matching">
@@ -146,7 +141,6 @@
         <h1 class="topbar-title" id="topbarPageTitle">HR Dashboard</h1>
       </div>
       <div class="topbar-right">
-        <span class="badge badge-admin">HR MANAGER</span>
         <button type="button" class="btn-secondary btn-sm" id="topbarSignOutBtn">Sign Out</button>
       </div>
     </header>
@@ -285,70 +279,12 @@
       </div>
     </section>
 
-    <!-- ── 3. RESUME SCREENING ────────────────────────────────── -->
-    <section class="page-section page-body" id="view-hr-screening" hidden>
-      <div class="page-head">
-        <div>
-          <h2>Resume Screening</h2>
-          <p>Upload and parse PDF or DOCX resumes, inspect extracted skills, and monitor parsing records.</p>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head" style="margin-bottom:14px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Upload &amp; Parse Resume</h3>
-            <span style="font-size:13px;color:#64748B">Supports PDF and DOCX (including tables and Word text boxes)</span>
-          </div>
-          <label for="hrResumeFileInput" class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer">
-            Select PDF / DOCX
-          </label>
-          <input type="file" id="hrResumeFileInput" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none">
-        </div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <span id="hrResumeFileLabel" style="font-size:13px;color:#475569">No file selected</span>
-          <button type="button" class="btn btn-sm" id="hrParseResumeBtn">Parse Resume Now</button>
-          <span class="msg" id="hrResumeParseMsg" style="margin:0"></span>
-        </div>
-        <div id="hrParsedResumePreview" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid #E2E8F0">
-          <div class="detail-info-grid" id="hrParsedResumeMeta"></div>
-          <div class="micro-heading" style="margin-top:8px">EXTRACTED SKILLS</div>
-          <div class="chip-group" id="hrParsedResumeSkills"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h3>2. Resume Screening Records</h3>
-          <button type="button" class="btn-secondary btn-sm" id="hrRefreshResumesBtn">Refresh</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Candidate</th>
-                <th>File Name</th>
-                <th>Extracted Skills</th>
-                <th>Upload Date</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="resumesTbody">
-              <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">Loading…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
     <!-- ── 4. AI CANDIDATE MATCHING & SKILL GAP ───────────────── -->
     <section class="page-section page-body" id="view-hr-matching" hidden>
       <div class="matching-header-row">
         <div>
           <h1>AI Candidate Matching &amp; Skill Gap Engine</h1>
         </div>
-        <span class="badge-restricted">HR MANAGER</span>
       </div>
 
       <div class="card">
@@ -446,97 +382,15 @@
       <div class="matching-header-row">
         <div>
           <h1>AI Voice Screening &amp; Fluency Scoring</h1>
-          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Record candidate audio answers or upload WAV/WebM audio, transcribe, score keywords &amp; fluency (+10 for ≥25 words), and update Final Score (0.6 × Resume + 0.4 × Voice).</p>
+          <p style="margin:4px 0 0;color:#64748B;font-size:13.5px">Review candidate voice screening submissions, fluency scores, matched keywords, and combined final scores.</p>
         </div>
         <span class="badge-restricted">WHISPER / VOICE AI</span>
       </div>
 
       <div class="card">
-        <div class="card-head" style="margin-bottom:14px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Record or Upload Candidate Voice Answer</h3>
-            <span style="font-size:13px;color:#64748B">Select a candidate or enter details, record via microphone, and evaluate</span>
-          </div>
-        </div>
-
-        <div class="grid-3" style="margin-bottom:12px">
-          <div class="field" style="margin-bottom:0">
-            <label for="voiceCandidateSelect">Candidate Profile</label>
-            <select id="voiceCandidateSelect">
-              <option value="">Custom / Unregistered Candidate…</option>
-            </select>
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="voiceCandidateEmail">Candidate Email</label>
-            <input type="email" id="voiceCandidateEmail" placeholder="candidate@example.com">
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="voiceRoleInput">Target Role</label>
-            <input type="text" id="voiceRoleInput" value="Data Scientist" placeholder="e.g. Data Scientist">
-          </div>
-        </div>
-
-        <div class="grid-2" style="margin-bottom:12px">
-          <div class="field" style="margin-bottom:0">
-            <label for="voiceKeywordsInput">Expected Keywords (comma-separated)</label>
-            <input type="text" id="voiceKeywordsInput" value="Python, SQL, Machine Learning, FastAPI, Docker" placeholder="Python, FastAPI, SQL, Docker">
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="voiceResumeScoreInput">Resume Score Override (0–100, optional)</label>
-            <input type="number" id="voiceResumeScoreInput" min="0" max="100" step="0.1" placeholder="Auto from matched score / profile">
-          </div>
-        </div>
-
-        <div class="voice-rec-bar">
-          <span class="rec-dot" id="voiceRecDot"></span>
-          <button type="button" class="btn btn-sm" id="voiceStartRecBtn">Start Microphone Recording</button>
-          <button type="button" class="btn-secondary btn-sm" id="voiceStopRecBtn" disabled>Stop Recording</button>
-          <label for="voiceAudioFileInput" class="btn-secondary btn-sm" style="margin:0;cursor:pointer">Upload Audio (.wav / .webm)</label>
-          <input type="file" id="voiceAudioFileInput" accept=".wav,.webm,.mp3,.m4a,.ogg,.flac,audio/*" style="display:none">
-          <span id="voiceRecStatus" style="font-size:13px;color:#475569">Ready to record or upload audio</span>
-        </div>
-
-        <audio id="voiceAudioPreview" controls hidden style="width:100%;margin-bottom:12px"></audio>
-
-        <div class="field">
-          <label for="voiceTranscriptInput">Live Caption / Optional Transcript Fallback</label>
-          <textarea id="voiceTranscriptInput" rows="3" style="min-height:80px" placeholder="Optional: captured speech or text transcript used when offline audio STT libraries are unavailable…"></textarea>
-        </div>
-
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <button type="button" class="btn" id="voiceEvaluateBtn">Transcribe &amp; Evaluate Voice Score</button>
-          <span class="msg" id="voiceStatusMsg" style="margin:0"></span>
-        </div>
-
-        <div id="voiceResultCard" hidden style="margin-top:18px;padding-top:16px;border-top:1px solid #E2E8F0">
-          <div class="grid-4" style="margin-bottom:12px">
-            <div class="metric-card">
-              <div class="metric-label">Voice Score</div>
-              <div class="metric-value mono" id="vrVoiceScore">0%</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Resume Score</div>
-              <div class="metric-value mono" id="vrResumeScore">0%</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Final Blended Score</div>
-              <div class="metric-value mono" style="color:var(--primary)" id="vrFinalScore">0%</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-label">Fluency &amp; Words</div>
-              <div class="metric-value mono" id="vrWordCount">0</div>
-              <div class="metric-sub" id="vrFluencyBonus">+0 fluency bonus</div>
-            </div>
-          </div>
-          <p style="font-size:12.5px;color:#64748B;margin:0 0 8px"><strong>Transcript:</strong> <span id="vrTranscriptText"></span></p>
-          <div class="chip-group" id="vrKeywordsChips"></div>
-        </div>
-      </div>
-
-      <div class="card">
         <div class="card-head">
-          <h3>2. Saved Voice Screenings</h3>
-          <button type="button" class="btn-secondary btn-sm" id="refreshVoiceScreeningsBtn">Refresh</button>
+          <h3>Candidate Voice Screenings</h3>
+          <button type="button" class="btn-secondary btn-sm" id="btn-refresh-voice-screenings">Refresh</button>
         </div>
         <div class="table-wrap">
           <table>
@@ -565,100 +419,14 @@
       <div class="matching-header-row">
         <div>
           <h1>AI Interview &amp; Evaluation Engine</h1>
-          <p>Generate role-specific questions, run live interview evaluations, inspect candidate profiles, and filter reports by ATS connector.</p>
-        </div>
-        <span class="badge-restricted">HR MANAGER</span>
-      </div>
-
-      <div class="card">
-        <div class="card-head" style="margin-bottom:18px">
-          <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Role-Specific Interview Question Generator</h3>
-            <span style="font-size:13px;color:#64748B">Select a target role and difficulty tier to generate technical interview questions</span>
-          </div>
-        </div>
-
-        <div class="grid-3" style="margin-bottom:12px">
-          <div class="field" style="margin-bottom:0">
-            <label for="intRoleSelect">Target Role</label>
-            <select id="intRoleSelect">
-              <option value="Data Scientist">Data Scientist</option>
-              <option value="Backend Developer">Backend Developer</option>
-              <option value="Cloud Engineer">Cloud Engineer</option>
-              <option value="AI Engineer">AI Engineer</option>
-              <option value="Business Analyst">Business Analyst</option>
-              <option value="DevOps Engineer">DevOps Engineer</option>
-              <option value="__custom__">Custom Role…</option>
-            </select>
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="intDifficultySelect">Difficulty</label>
-            <select id="intDifficultySelect">
-              <option value="Easy">Easy</option>
-              <option value="Medium" selected>Medium</option>
-              <option value="Hard">Hard</option>
-            </select>
-          </div>
-          <div class="field" style="margin-bottom:0">
-            <label for="intCountInput">Question Count (Max 10)</label>
-            <input type="number" id="intCountInput" min="1" max="10" step="1" value="5">
-          </div>
-        </div>
-
-        <div class="field" id="intCustomRoleWrap" hidden>
-          <label for="intCustomRoleInput">Custom Job Role</label>
-          <input type="text" id="intCustomRoleInput" placeholder="e.g. Site Reliability Engineer">
-        </div>
-
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button type="button" class="btn-secondary" id="generateQuestionsBtn" style="border-radius:8px;padding:10px 16px">Generate Questions</button>
-          <button type="button" class="btn-secondary" id="startAdminSimBtn" style="border-radius:8px;padding:10px 16px">Start Simulator Preview</button>
-          <span class="msg" id="intGenStatusMsg" style="margin:0"></span>
-        </div>
-
-        <div id="generatedQuestionsWrap" style="margin-top:18px" hidden></div>
-
-        <div id="adminSimulatorPanel" style="margin-top:18px;padding-top:18px;border-top:1px solid #E2E8F0" hidden>
-          <div class="card-head" style="margin-bottom:12px">
-            <div>
-              <h3 style="margin:0;font-size:15px">Interactive Simulator Preview</h3>
-              <span style="font-size:12.5px;color:#64748B" id="adminSimMeta">Session active</span>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center">
-              <label for="adminSimAtsSelect" style="font-size:12px;font-weight:600;color:#475569">Post-Interview ATS:</label>
-              <select id="adminSimAtsSelect" style="padding:6px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px">
-                <option value="greenhouse">Greenhouse</option>
-                <option value="lever">Lever</option>
-                <option value="zoho">Zoho Recruit</option>
-                <option value="workday">Workday</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid-2" style="margin-bottom:12px">
-            <div class="field" style="margin-bottom:0">
-              <label for="adminSimCandName">Candidate Name</label>
-              <input type="text" id="adminSimCandName" value="HR Preview Candidate" placeholder="Candidate Name">
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="adminSimCandEmail">Candidate Email</label>
-              <input type="email" id="adminSimCandEmail" value="preview@candidate.io" placeholder="candidate@example.com">
-            </div>
-          </div>
-
-          <div id="adminSimQuestionsBody" class="entries-list"></div>
-
-          <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap">
-            <button type="button" class="btn" id="adminSimCompleteBtn" style="border-radius:8px;padding:10px 18px">Complete Interview &amp; Push ATS Status</button>
-            <span class="msg" id="adminSimStatusMsg" style="margin:0"></span>
-          </div>
+          <p>Review completed candidate interview evaluations, inspect profiles, view full reports, and filter by ATS connector.</p>
         </div>
       </div>
 
       <div class="card">
         <div class="card-head" style="margin-bottom:12px">
           <div>
-            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">2. Candidate Interview Reports &amp; Analytics</h3>
+            <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">Candidate Interview Reports &amp; Analytics</h3>
             <span style="font-size:13px;color:#64748B">Ranked interview evaluations, profile inspection, and ATS status filter pills</span>
           </div>
           <button type="button" class="btn-secondary btn-sm" id="refreshInterviewReportsBtn">Refresh Reports</button>
@@ -899,8 +667,8 @@
   </div><!-- /main-content -->
 </div><!-- /app-layout -->
 
-<script src="js/auth.js?v=7"></script>
-<script src="js/hr.js?v=2"></script>
-<script src="js/milestone3_admin.js?v=13"></script>
+<script src="js/auth.js?v=8"></script>
+<script src="js/hr.js?v=5"></script>
+<script src="js/milestone3_admin.js?v=16"></script>
 </body>
 </html>

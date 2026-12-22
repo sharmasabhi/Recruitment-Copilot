@@ -70,8 +70,9 @@ def build_interview_report(
                 seen_x.add(item.lower())
                 missing_all.append(item)
 
-        breakdown.append({
+        entry_item = {
             "question_id": qid,
+            "question_type": q.get("question_type") or (ev or {}).get("question_type") or "open_ended",
             "question": q.get("question") or "",
             "category": q.get("category") or "Technical",
             "answer": ans_text,
@@ -82,7 +83,13 @@ def build_interview_report(
             "matched_concepts": m_list,
             "missing_concepts": x_list,
             "feedback": fb,
-        })
+        }
+        if entry_item["question_type"] == "mcq":
+            entry_item["selected_option"] = (ev or {}).get("selected_option") or (ans_text.strip().upper() or None)
+            entry_item["correct_option"] = q.get("correct_option") or (ev or {}).get("correct_option")
+            entry_item["is_correct"] = bool((ev or {}).get("is_correct"))
+            entry_item["explanation"] = q.get("explanation") or (ev or {}).get("explanation") or ""
+        breakdown.append(entry_item)
 
     overall_score = round(sum(scores) / total_q, 1) if scores else 0.0
     tech_avg = round(sum(tech_scores) / total_q, 1) if tech_scores else 0.0

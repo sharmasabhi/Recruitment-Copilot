@@ -13,6 +13,25 @@
     el.className = msg ? `msg ${isErr ? 'msg-error' : 'msg-ok'}` : 'msg';
   }
 
+  function questionTypeLabel(qtype) {
+    const v = String(qtype || 'open_ended').toLowerCase();
+    if (v === 'mcq') return 'MCQ';
+    if (v === 'mixed') return 'Mixed';
+    return 'Open-Ended';
+  }
+
+  function detectReportFormat(report) {
+    if (report && report.question_type) {
+      return questionTypeLabel(report.question_type);
+    }
+    const items = Array.isArray(report?.question_breakdown) ? report.question_breakdown : [];
+    if (!items.length) return 'Open-Ended';
+    const mcqCount = items.filter(it => String(it?.question_type || '').toLowerCase() === 'mcq').length;
+    if (mcqCount === items.length) return 'MCQ';
+    if (mcqCount > 0) return 'Mixed';
+    return 'Open-Ended';
+  }
+
   function updateProgress() {
     const badge = document.getElementById('candSimProgressBadge');
     if (!badge || !activeSession) return;
@@ -31,44 +50,84 @@
 
     card.hidden = false;
     const qTotal = (session.questions || []).length;
+    const sessionFmt = questionTypeLabel(session.question_type);
     if (meta) {
-      meta.textContent = `${session.job_role} (${session.difficulty}) · ${qTotal} Question${qTotal === 1 ? '' : 's'} · Session ${session.session_id.slice(0, 8)}`;
+      meta.textContent = `${session.job_role} (${session.difficulty}) · ${sessionFmt} · ${qTotal} Question${qTotal === 1 ? '' : 's'} · Session ${session.session_id.slice(0, 8)}`;
     }
     if (eng) eng.textContent = `Engine: ${session.engine || 'Ready'}`;
     setMsg('candSimCompleteStatus', '');
     updateProgress();
 
-    wrap.innerHTML = (session.questions || []).map(q => `
-      <div class="entry-card" style="background:#FFFFFF">
-        <div class="entry-head">
-          <div>
-            <strong>Q${q.id}. ${escapeHtml(q.question)}</strong>
-            <div class="entry-sub">${escapeHtml(q.category || 'Technical')} · ${escapeHtml(q.difficulty || session.difficulty)}</div>
+    wrap.innerHTML = (session.questions || []).map(q => {
+      const isMcq = q.question_type === 'mcq' && q.options && typeof q.options === 'object';
+      const inputHtml = isMcq
+        ? `
+          <div class="mcq-sim-options">
+            ${['A', 'B', 'C', 'D'].map(letter => {
+              const optText = q.options[letter] || '';
+              if (!optText) return '';
+              return `
+                <label class="mcq-sim-choice" data-cand-choice-q="${q.id}" data-cand-choice-opt="${escapeHtml(letter)}">
+                  <input type="radio" name="candSimMcq-${q.id}" value="${escapeHtml(letter)}">
+                  <span><strong>${escapeHtml(letter)}.</strong> ${escapeHtml(optText)}</span>
+                </label>
+              `;
+            }).join('')}
           </div>
-          <span class="badge badge-muted" id="candSimScore-${q.id}">Not Answered</span>
+        `
+        : `
+          <div class="field" style="margin:10px 0 8px">
+            <textarea id="candSimAns-${q.id}" rows="3" style="min-height:80px" placeholder="Write your response explaining your approach, architecture, and tradeoffs…"></textarea>
+          </div>
+        `;
+
+      return `
+        <div class="entry-card" style="background:#FFFFFF">
+          <div class="entry-head">
+            <div>
+              <strong>Q${q.id}. ${escapeHtml(q.question)}</strong>
+              <div class="entry-sub">${escapeHtml(q.category || 'Technical')} · ${escapeHtml(q.difficulty || session.difficulty)}${isMcq ? ' · Multiple Choice (A–D)' : ''}</div>
+            </div>
+            <span class="badge badge-muted" id="candSimScore-${q.id}">Not Answered</span>
+          </div>
+          ${inputHtml}
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
+            <button type="button" class="btn-secondary btn-sm" data-cand-submit-q="${q.id}" data-is-mcq="${isMcq ? '1' : '0'}">${isMcq ? 'Submit Answer' : 'Submit &amp; Evaluate Answer'}</button>
+            <span id="candSimFb-${q.id}" style="font-size:12.5px;color:#475569"></span>
+          </div>
+          <div id="candSimMcqResult-${q.id}" hidden style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid #E2E8F0;background:#F8FAFC"></div>
+          <div class="chip-group" id="candSimChips-${q.id}" style="margin-top:8px"></div>
         </div>
-        <div class="field" style="margin:10px 0 8px">
-          <textarea id="candSimAns-${q.id}" rows="3" style="min-height:80px" placeholder="Write your response explaining your approach, architecture, and tradeoffs…"></textarea>
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <button type="button" class="btn-secondary btn-sm" data-cand-submit-q="${q.id}">Submit &amp; Evaluate Answer</button>
-          <span id="candSimFb-${q.id}" style="font-size:12.5px;color:#475569"></span>
-        </div>
-        <div class="chip-group" id="candSimChips-${q.id}" style="margin-top:8px"></div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
+
+    wrap.querySelectorAll('input[type="radio"][name^="candSimMcq-"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        const groupName = radio.name;
+        wrap.querySelectorAll(`input[type="radio"][name="${groupName}"]`).forEach(r => {
+          r.closest('.mcq-sim-choice')?.classList.toggle('is-selected', r.checked);
+        });
+      });
+    });
 
     wrap.querySelectorAll('button[data-cand-submit-q]').forEach(btn => {
       btn.addEventListener('click', async () => {
         if (!activeSession) return;
         const qid = Number(btn.dataset.candSubmitQ);
-        const ans = (document.getElementById(`candSimAns-${qid}`)?.value || '').trim();
+        const isMcq = btn.dataset.isMcq === '1';
+        const ans = isMcq
+          ? (wrap.querySelector(`input[name="candSimMcq-${qid}"]:checked`)?.value || '')
+          : (document.getElementById(`candSimAns-${qid}`)?.value || '').trim();
         if (!ans) {
-          setMsg('candSimCompleteStatus', `Please type an answer for Q${qid} first.`, true);
+          setMsg(
+            'candSimCompleteStatus',
+            isMcq ? `Please select an option (A–D) for Q${qid} first.` : `Please type an answer for Q${qid} first.`,
+            true
+          );
           return;
         }
         btn.disabled = true;
-        btn.textContent = 'Evaluating…';
+        btn.textContent = isMcq ? 'Grading…' : 'Evaluating…';
         try {
           const res = await apiFetch('/api/interview/submit-answer', {
             method: 'POST',
@@ -79,12 +138,45 @@
           updateProgress();
           const ev = res.evaluation || {};
           const badge = document.getElementById(`candSimScore-${qid}`);
-          if (badge) {
-            badge.textContent = `${Number(ev.score || 0).toFixed(1)}%`;
-            badge.className = `badge mono ${ev.score >= 80 ? 'badge-ok' : (ev.score >= 60 ? 'badge-admin' : 'badge-warn')}`;
-          }
           const fbEl = document.getElementById(`candSimFb-${qid}`);
-          if (fbEl) fbEl.textContent = ev.feedback || '';
+          const mcqBox = document.getElementById(`candSimMcqResult-${qid}`);
+
+          if (isMcq || ev.question_type === 'mcq') {
+            if (badge) {
+              badge.textContent = ev.is_correct ? 'Correct · 100%' : 'Incorrect · 0%';
+              badge.className = `badge mono ${ev.is_correct ? 'badge-ok' : 'badge-warn'}`;
+            }
+            if (fbEl) fbEl.textContent = '';
+            if (mcqBox) {
+              const statusBadge = ev.is_correct
+                ? '<span class="badge badge-ok" style="margin-right:8px">Correct</span>'
+                : '<span class="badge badge-warn" style="margin-right:8px">Incorrect</span>';
+              const corrOpt = escapeHtml(ev.correct_option || '—');
+              const expl = escapeHtml(ev.explanation || ev.feedback || '');
+              mcqBox.hidden = false;
+              mcqBox.style.background = ev.is_correct ? '#ECFDF5' : '#FFFBEB';
+              mcqBox.style.borderColor = ev.is_correct ? '#A7F3D0' : '#FDE68A';
+              mcqBox.innerHTML = `
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;color:#0F172A">
+                  ${statusBadge}
+                  <strong>Correct Answer: ${corrOpt}</strong>
+                </div>
+                ${expl ? `<div class="mcq-explanation" style="margin-top:6px;color:#334155">${expl}</div>` : ''}
+              `;
+            }
+            wrap.querySelectorAll(`label[data-cand-choice-q="${qid}"]`).forEach(lbl => {
+              const opt = lbl.dataset.candChoiceOpt;
+              lbl.style.borderColor = opt === String(ev.correct_option || '').toUpperCase() ? '#10B981' : '#CBD5E1';
+              lbl.style.background = opt === String(ev.correct_option || '').toUpperCase() ? '#ECFDF5' : '#FFFFFF';
+            });
+          } else {
+            if (badge) {
+              badge.textContent = `${Number(ev.score || 0).toFixed(1)}%`;
+              badge.className = `badge mono ${ev.score >= 80 ? 'badge-ok' : (ev.score >= 60 ? 'badge-admin' : 'badge-warn')}`;
+            }
+            if (fbEl) fbEl.textContent = ev.feedback || '';
+          }
+
           const chips = document.getElementById(`candSimChips-${qid}`);
           if (chips) {
             const mHtml = (ev.matched_concepts || []).map(c => `<span class="skill-tag-match">&#x2713; ${escapeHtml(c)}</span>`).join('');
@@ -96,7 +188,7 @@
           setMsg('candSimCompleteStatus', err.message || 'Evaluation failed.', true);
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Submit & Evaluate Answer';
+          btn.textContent = isMcq ? 'Submit Answer' : 'Submit & Evaluate Answer';
         }
       });
     });
@@ -143,10 +235,34 @@
 
   bindQuestionCountGuard('candSimCount');
 
+  document.getElementById('candSimRole')?.addEventListener('change', (e) => {
+    const customWrap = document.getElementById('interviewCustomRoleWrap');
+    const customInput = document.getElementById('interview-custom-role');
+    const isOther = e.target.value === 'other';
+    if (customWrap) customWrap.hidden = !isOther;
+    if (customInput) {
+      customInput.required = isOther;
+      if (!isOther) customInput.value = '';
+    }
+    setMsg('candSimStatus', '');
+  });
+
   document.getElementById('candSimStartBtn')?.addEventListener('click', async () => {
     const btn = document.getElementById('candSimStartBtn');
-    const role = document.getElementById('candSimRole')?.value || 'Data Scientist';
+    const selectedRole = document.getElementById('candSimRole')?.value || 'Data Scientist';
+    const customInput = document.getElementById('interview-custom-role');
+    let role = selectedRole;
+    if (selectedRole === 'other') {
+      const customRole = (customInput?.value || '').trim();
+      if (!customRole) {
+        setMsg('candSimStatus', 'Please specify your custom Target Role before starting.', true);
+        customInput?.focus();
+        return;
+      }
+      role = customRole;
+    }
     const difficulty = document.getElementById('candSimDifficulty')?.value || 'Medium';
+    const question_type = document.getElementById('candSimQuestionType')?.value || 'open_ended';
     const countInput = document.getElementById('candSimCount');
     const count = clampQuestionCount(countInput?.value, 5);
     if (countInput) countInput.value = String(count);
@@ -158,36 +274,23 @@
     const simWrap = document.getElementById('candSimQuestionsWrap');
     if (simCard) simCard.hidden = true;
     if (simWrap) simWrap.innerHTML = '';
-    setMsg('candSimStatus', `Starting ${difficulty} ${role} mock interview (${count} questions)…`);
+    const fmtLabel = questionTypeLabel(question_type);
+    setMsg('candSimStatus', `Starting ${difficulty} ${role} ${fmtLabel} mock interview (${count} questions)…`);
     try {
-      const generated = await apiFetch('/api/interview/generate-questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role, difficulty, count }),
-      });
-      const qs = Array.isArray(generated.questions) ? generated.questions : [];
-      window.currentCandidateGeneratedInterview = {
-        role: generated.role,
-        difficulty: generated.difficulty,
-        count: Number(generated.count || qs.length),
-        engine: generated.engine || 'Ready',
-        questions: qs,
-      };
       const session = await apiFetch('/api/interview/start-interview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          role: generated.role,
-          difficulty: generated.difficulty,
-          count: Number(generated.count || qs.length),
-          engine: generated.engine,
-          questions: qs,
+          role,
+          difficulty,
+          count,
+          question_type,
         }),
       });
       renderSession(session);
       setMsg(
         'candSimStatus',
-        `Mock interview ready: ${session.job_role} (${session.difficulty}) · ${(session.questions || []).length} questions.`
+        `Mock interview ready: ${session.job_role} (${session.difficulty}) · ${questionTypeLabel(session.question_type || question_type)} · ${(session.questions || []).length} questions.`
       );
     } catch (err) {
       setMsg('candSimStatus', err.message || 'Could not start mock interview.', true);
@@ -235,6 +338,7 @@
         const missing = (r.missing_concepts || []).slice(0, 4).map(c => `<span class="skill-tag-miss">&#x2715; ${escapeHtml(c)}</span>`).join('');
         const rec = r.Recommendation || 'Hold';
         const badgeCls = rec === 'Strong Hire' ? 'badge-ok' : (rec === 'Hire' ? 'badge-admin' : 'badge-warn');
+        const fmtBadge = detectReportFormat(r);
         return `
           <div class="entry-card" style="background:#FFFFFF">
             <div class="entry-head">
@@ -242,7 +346,8 @@
                 <strong>${escapeHtml(r['Job Role'])} (${escapeHtml(r.Difficulty)})</strong>
                 <div class="entry-sub">${formatDateTime(r.timestamp)}</div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="badge badge-muted">${escapeHtml(fmtBadge)}</span>
                 <span class="mono" style="font-size:15px;font-weight:700">${Number(r['Overall Score']).toFixed(1)}%</span>
                 <span class="badge ${badgeCls}">${escapeHtml(rec)}</span>
               </div>

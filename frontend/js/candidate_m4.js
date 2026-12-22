@@ -21,6 +21,7 @@
       keywords: 'Python, Transformers, LangChain, FastAPI, NLP',
     },
   };
+  const GENERAL_CUSTOM_ROLE_KEYWORDS = 'architecture, testing, performance, debugging, deployment, api, database, scalability';
 
   let voiceRecorder = null;
   let voiceStream = null;
@@ -28,6 +29,7 @@
   let voiceSpeechRec = null;
   let voiceBlob = null;
   let voiceFilename = 'candidate_voice.wav';
+  let transcriptAutoCaptured = false;
   let expectedKeywords = ROLE_VOICE_PROMPTS['Backend Developer'].keywords;
   let selectedRating = 5;
 
@@ -64,32 +66,80 @@
     return `<span class="badge badge-muted">${escapeStr(outcome || 'In Review')}</span>`;
   }
 
-  async function loadCandidateApplicationsTab() {
-    const tbody = document.getElementById('candApplicationsTbody');
-    if (!tbody) return;
-    tbody.innerHTML = `<tr><td colspan="5"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
-    try {
-      const data = await apiFetch('/api/candidate/applications');
-      const rows = data.applications || [];
-      if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">No applications tracked yet.</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = rows.map(app => `
-        <tr>
-          <td><strong>${escapeStr(app.role_title || 'General Track')}</strong></td>
-          <td><span class="badge badge-admin">${escapeStr(app.source_ats || 'Direct')}</span></td>
-          <td>${stageBadge(app.current_stage)}</td>
-          <td>${outcomeBadge(app.final_outcome)}</td>
-          <td style="font-size:12.5px;color:var(--text-muted);white-space:nowrap">${formatDateTime(app.last_updated)}</td>
-        </tr>
-      `).join('');
-    } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--danger)">Failed to load applications: ${escapeStr(err.message)}</td></tr>`;
+  function setAppsMsg(text, isError = false) {
+    const el = document.getElementById('candAppsMsg');
+    if (!el) return;
+    if (typeof setStatus === 'function') {
+      setStatus(el, text, isError);
+    } else {
+      el.textContent = text || '';
+      el.className = text ? `msg ${isError ? 'msg-error' : 'msg-ok'}` : 'msg';
     }
   }
-  document.getElementById('candAppsRefreshBtn')?.addEventListener('click', loadCandidateApplicationsTab);
-  window.loadCandidateApplicationsTab = loadCandidateApplicationsTab;
+
+  async function loadCandidateApplicationsTab({ keepMsg = false } = {}) {
+    const tbody = document.getElementById('candApplicationsTbody');
+    if (!tbody) return;
+    if (!keepMsg) setAppsMsg('');
+    tbody.innerHTML = `<tr><td colspan="6"><div class="skeleton" style="height:28px;margin:8px 0"></div></td></tr>`;
+    try {
+      const data = await apiFetch(`/api/candidate/applications?t=${Date.now()}`, { cache: 'no-store' });
+      const rows = data.applications || [];
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">No applications tracked yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(app => {
+        const roleTitle = app.role_title || 'General Track';
+        const appId = app.application_id || roleTitle;
+        return `
+          <tr>
+            <td><strong>${escapeStr(roleTitle)}</strong></td>
+            <td><span class="badge badge-admin">${escapeStr(app.source_ats || 'Direct')}</span></td>
+            <td>${stageBadge(app.current_stage)}</td>
+            <td>${outcomeBadge(app.final_outcome)}</td>
+            <td style="font-size:12.5px;color:var(--text-muted);white-space:nowrap">${formatDateTime(app.last_updated)}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <button
+                type="button"
+                class="btn-danger-outline btn-sm"
+                data-delete-app="${escapeStr(appId)}"
+                data-delete-role="${escapeStr(roleTitle)}"
+                style="border:1px solid #fecaca;color:#dc2626;background:#fff;"
+              >Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('button[data-delete-app]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const appId = btn.dataset.deleteApp || '';
+          const roleLabel = btn.dataset.deleteRole || appId;
+          if (!window.confirm(`Remove your application for ${roleLabel}?`)) return;
+
+          btn.disabled = true;
+          btn.textContent = 'Deleting…';
+          setAppsMsg('');
+          try {
+            const res = await apiFetch(`/api/candidate/applications/${encodeURIComponent(appId)}`, {
+              method: 'DELETE',
+            });
+            setAppsMsg(res.message || `Removed your application for ${roleLabel}.`);
+            await loadCandidateApplicationsTab({ keepMsg: true });
+          } catch (err) {
+            setAppsMsg(err.message || 'Could not remove application.', true);
+            btn.disabled = false;
+            btn.textContent = 'Delete';
+          }
+        });
+      });
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger)">Failed to load applications: ${escapeStr(err.message)}</td></tr>`;
+    }
+  }
+  document.getElementById('candAppsRefreshBtn')?.addEventListener('click', () => loadCandidateApplicationsTab());
+  window.loadCandidateApplicationsTab = () => loadCandidateApplicationsTab();
 
   // ── B. VOICE SCREENING ──────────────────────────────────────────────────────
   function setVoiceMsg(text, isError = false) {
@@ -103,16 +153,54 @@
     }
   }
 
+  function buildCustomVoicePrompt(customRole) {
+    const clean = (customRole || '').trim();
+    const label = clean || '<Custom Role>';
+    return `Describe your hands-on experience, key tools/technologies, and a challenging problem you solved as a ${label}.`;
+  }
+
   function applyVoicePromptForRole(role, serverPrompt = null, serverKeywords = null) {
-    const cfg = ROLE_VOICE_PROMPTS[role] || ROLE_VOICE_PROMPTS['Backend Developer'];
-    setText('candVoicePromptText', serverPrompt || cfg.prompt);
-    expectedKeywords = Array.isArray(serverKeywords) && serverKeywords.length
-      ? serverKeywords.join(', ')
-      : cfg.keywords;
+    const customWrap = document.getElementById('voiceCustomRoleWrap');
+    const customInput = document.getElementById('voice-custom-role');
+    if (role === 'other') {
+      if (customWrap) customWrap.hidden = false;
+      if (customInput) customInput.required = true;
+      const customName = (customInput?.value || '').trim();
+      setText('candVoicePromptText', serverPrompt || buildCustomVoicePrompt(customName));
+      expectedKeywords = Array.isArray(serverKeywords) && serverKeywords.length
+        ? serverKeywords.join(', ')
+        : GENERAL_CUSTOM_ROLE_KEYWORDS;
+      return;
+    }
+
+    if (customWrap) customWrap.hidden = true;
+    if (customInput) {
+      customInput.required = false;
+      customInput.value = '';
+    }
+    const cfg = ROLE_VOICE_PROMPTS[role];
+    if (cfg) {
+      setText('candVoicePromptText', serverPrompt || cfg.prompt);
+      expectedKeywords = Array.isArray(serverKeywords) && serverKeywords.length
+        ? serverKeywords.join(', ')
+        : cfg.keywords;
+    } else {
+      setText('candVoicePromptText', serverPrompt || buildCustomVoicePrompt(role));
+      expectedKeywords = Array.isArray(serverKeywords) && serverKeywords.length
+        ? serverKeywords.join(', ')
+        : GENERAL_CUSTOM_ROLE_KEYWORDS;
+    }
   }
 
   document.getElementById('candVoiceRoleSelect')?.addEventListener('change', (e) => {
+    setVoiceMsg('');
     applyVoicePromptForRole(e.target.value);
+  });
+
+  document.getElementById('voice-custom-role')?.addEventListener('input', (e) => {
+    if (document.getElementById('candVoiceRoleSelect')?.value === 'other') {
+      setText('candVoicePromptText', buildCustomVoicePrompt(e.target.value));
+    }
   });
 
   function encodeWav(audioBuffer) {
@@ -160,11 +248,53 @@
 
   function showCandAudioPreview(blob) {
     const el = document.getElementById('candVoiceAudioPreview');
+    const delBtn = document.getElementById('btn-delete-voice-recording');
+    if (delBtn && blob) delBtn.hidden = false;
     if (!el || !blob) return;
     if (el.src && el.src.startsWith('blob:')) URL.revokeObjectURL(el.src);
     el.src = URL.createObjectURL(blob);
     el.hidden = false;
   }
+
+  function clearCandVoiceRecording({ clearAutoTranscript = true } = {}) {
+    const audioEl = document.getElementById('candVoiceAudioPreview');
+    if (audioEl) {
+      try { audioEl.pause(); } catch { /* ignore */ }
+      if (audioEl.src && audioEl.src.startsWith('blob:')) {
+        URL.revokeObjectURL(audioEl.src);
+      }
+      audioEl.removeAttribute('src');
+      audioEl.load();
+      audioEl.hidden = true;
+    }
+
+    voiceBlob = null;
+    voiceChunks = [];
+    voiceFilename = 'candidate_voice.wav';
+
+    const fileInput = document.getElementById('candVoiceFileInput');
+    if (fileInput) fileInput.value = '';
+
+    const delBtn = document.getElementById('btn-delete-voice-recording');
+    if (delBtn) delBtn.hidden = true;
+
+    setText('candVoiceRecStatus', 'Ready to record');
+    setVoiceMsg('');
+
+    if (clearAutoTranscript && transcriptAutoCaptured) {
+      const box = document.getElementById('candVoiceTranscriptHint');
+      if (box) box.value = '';
+      transcriptAutoCaptured = false;
+    }
+  }
+
+  document.getElementById('btn-delete-voice-recording')?.addEventListener('click', () => {
+    clearCandVoiceRecording({ clearAutoTranscript: true });
+  });
+
+  document.getElementById('candVoiceTranscriptHint')?.addEventListener('input', () => {
+    transcriptAutoCaptured = false;
+  });
 
   document.getElementById('candVoiceStartBtn')?.addEventListener('click', async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -187,6 +317,10 @@
         setText('candVoiceRecStatus', `Captured ${voiceFilename} (${formatBytes(voiceBlob.size)})`);
       };
       voiceRecorder.start();
+      const delBtn = document.getElementById('btn-delete-voice-recording');
+      if (delBtn) delBtn.hidden = true;
+      const previewEl = document.getElementById('candVoiceAudioPreview');
+      if (previewEl) previewEl.hidden = true;
 
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SpeechRec) {
@@ -199,7 +333,10 @@
             const box = document.getElementById('candVoiceTranscriptHint');
             if (!box) return;
             const txt = Array.from(ev.results).map(r => r[0]?.transcript || '').join(' ').trim();
-            if (txt) box.value = txt;
+            if (txt) {
+              box.value = txt;
+              transcriptAutoCaptured = true;
+            }
           };
           voiceSpeechRec.start();
         } catch {
@@ -238,6 +375,7 @@
   document.getElementById('candVoiceFileInput')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    transcriptAutoCaptured = false;
     voiceBlob = file;
     voiceFilename = file.name;
     showCandAudioPreview(file);
@@ -280,17 +418,20 @@
       if (!enabled) return;
 
       const roleSel = document.getElementById('candVoiceRoleSelect');
+      const customInput = document.getElementById('voice-custom-role');
       const assignedRole = data.assigned_role || 'Backend Developer';
       if (roleSel) {
-        if (!Array.from(roleSel.options).some(o => o.value === assignedRole)) {
-          const opt = document.createElement('option');
-          opt.value = assignedRole;
-          opt.textContent = assignedRole;
-          roleSel.prepend(opt);
+        if (ROLE_VOICE_PROMPTS[assignedRole]) {
+          roleSel.value = assignedRole;
+          applyVoicePromptForRole(assignedRole, data.prompt_question, data.expected_keywords);
+        } else {
+          roleSel.value = 'other';
+          if (customInput) customInput.value = assignedRole;
+          applyVoicePromptForRole('other', data.prompt_question, data.expected_keywords);
         }
-        roleSel.value = assignedRole;
+      } else {
+        applyVoicePromptForRole(assignedRole, data.prompt_question, data.expected_keywords);
       }
-      applyVoicePromptForRole(assignedRole, data.prompt_question, data.expected_keywords);
 
       const compBadge = document.getElementById('candVoiceCompletionBadge');
       if (compBadge) {
@@ -303,11 +444,24 @@
     }
   }
 
-  document.getElementById('candVoiceRefreshBtn')?.addEventListener('click', loadCandidateVoiceTab);
-
   document.getElementById('candVoiceSubmitBtn')?.addEventListener('click', async () => {
     const btn = document.getElementById('candVoiceSubmitBtn');
-    const roleVal = document.getElementById('candVoiceRoleSelect')?.value || 'Backend Developer';
+    const selectedRoleOpt = document.getElementById('candVoiceRoleSelect')?.value || 'Backend Developer';
+    const customInput = document.getElementById('voice-custom-role');
+    let roleVal = selectedRoleOpt;
+    let keywordsVal = expectedKeywords;
+
+    if (selectedRoleOpt === 'other') {
+      const customRole = (customInput?.value || '').trim();
+      if (!customRole) {
+        setVoiceMsg('Please enter your Target Role in "Specify Custom Role" before submitting.', true);
+        customInput?.focus();
+        return;
+      }
+      roleVal = customRole;
+      keywordsVal = GENERAL_CUSTOM_ROLE_KEYWORDS;
+    }
+
     const hintVal = (document.getElementById('candVoiceTranscriptHint')?.value || '').trim();
     if (!voiceBlob && !hintVal) {
       setVoiceMsg('Please record audio, upload an audio file, or provide speech notes first.', true);
@@ -320,7 +474,7 @@
       const fd = new FormData();
       if (voiceBlob) fd.append('file', voiceBlob, voiceFilename);
       fd.append('role', roleVal);
-      fd.append('expected_keywords', expectedKeywords);
+      fd.append('expected_keywords', keywordsVal);
       if (hintVal) fd.append('transcript_hint', hintVal);
 
       const res = await apiFetch('/api/voice/screen', { method: 'POST', body: fd });

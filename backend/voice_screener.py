@@ -32,6 +32,16 @@ _WHISPER_MODEL: Any = None
 _WHISPER_FAILED = False
 
 SUPPORTED_AUDIO_EXTENSIONS = {".wav", ".webm", ".mp3", ".m4a", ".ogg", ".flac"}
+DEFAULT_VOICE_KEYWORDS = [
+    "architecture",
+    "testing",
+    "performance",
+    "debugging",
+    "deployment",
+    "api",
+    "database",
+    "scalability",
+]
 
 
 def parse_expected_keywords(expected_keywords: list[str] | str | None) -> list[str]:
