@@ -1015,13 +1015,12 @@ PyTorch, FastAPI, Kubernetes`;
       const roleTbody = document.getElementById('anRoleDiffTbody');
       if (roleTbody) {
         roleTbody.innerHTML = !roleDiffRows.length
-          ? `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">No completed interviews recorded yet.</td></tr>`
+          ? `<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--text-muted)">No completed interviews recorded yet.</td></tr>`
           : roleDiffRows.map(r => `
             <tr>
               <td><strong>${escapeHtml(r.role)}</strong><div><span class="badge badge-muted" style="margin-top:3px">${escapeHtml(r.difficulty)}</span></div></td>
               <td class="mono">${r.count}</td>
               <td class="mono" style="font-weight:700;color:${r.avg_score >= 70 ? '#15803D' : '#B45309'}">${Number(r.avg_score).toFixed(1)}%</td>
-              <td class="mono" style="font-size:12px;color:#475569">${Number(r.avg_technical).toFixed(0)}% / ${Number(r.avg_clarity).toFixed(0)}% / ${Number(r.avg_completeness).toFixed(0)}%</td>
               <td><span class="badge badge-ok">${r.selected_count} Sel</span> <span class="badge badge-warn">${r.hold_count} Hold</span></td>
             </tr>
           `).join('');

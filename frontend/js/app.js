@@ -27,14 +27,6 @@ const pageSections = {
 };
 
 let currentUser = null;
-let selectedResumeFile = null;
-let reviewState = {
-  skills: [],
-  education: [],
-  experience: [],
-  projects: [],
-  certifications: [],
-};
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -156,9 +148,11 @@ function updateHeaderAndSettings(user) {
   document.getElementById('topbarUserName').textContent = displayName;
   document.getElementById('topbarUserEmail').textContent = merged.email || '';
   document.getElementById('userAvatar').textContent = getInitials(merged.full_name, merged.email);
-  document.getElementById('welcomeHeading').textContent = merged.full_name
+  const welcomeText = merged.full_name
     ? `Welcome back, ${merged.full_name}`
     : 'Welcome back';
+  const welcomeEl = document.getElementById('welcomeHeading');
+  if (welcomeEl) welcomeEl.textContent = welcomeText;
   const setFullNameEl = document.getElementById('setFullName');
   if (setFullNameEl) setFullNameEl.textContent = merged.full_name || '—';
   const setEmailEl = document.getElementById('setEmail');
@@ -188,6 +182,9 @@ async function loadDashboard() {
     resumeBadge.className = `badge ${ok ? 'badge-ok' : 'badge-warn'}`;
     resumeStatusEl.textContent = data.latest_resume.file_name;
     resumeMeta.textContent = `Updated ${formatDateTime(data.latest_resume.parsed_at || data.latest_resume.created_at)}`;
+    if (data.latest_resume.parsed_data) {
+      renderResumeExtractionCards(data.latest_resume.file_name, data.latest_resume.parsed_data);
+    }
   } else {
     resumeBadge.textContent = 'Not Uploaded';
     resumeBadge.className = 'badge badge-muted';
@@ -255,15 +252,13 @@ function toggleRoadmapSkill(skill, done) {
 
 async function loadPersonalRecommendations() {
   const wrap = document.getElementById('candidateRecommendationsWrap');
-  const extractedWrap = document.getElementById('dashExtractedSections');
   const roleBadge = document.getElementById('heroTargetRoleBadge');
   if (!wrap) return;
 
   try {
     const data = await apiFetch('/api/candidate/recommendations');
-    if (roleBadge) {
-      roleBadge.textContent = `Target Role: ${data.target_role || 'Software & AI Engineer'}`;
-    }
+    const targetRoleLabel = `Target Role: ${data.target_role || 'Software & AI Engineer'}`;
+    if (roleBadge) roleBadge.textContent = targetRoleLabel;
 
     const jobs = data.recommended_jobs || [];
     const topJob = jobs[0] || null;
@@ -330,130 +325,202 @@ async function loadPersonalRecommendations() {
         });
       });
     }
-
-    // Render extracted profile highlights (hiding empty sections cleanly).
-    if (extractedWrap) {
-      const ep = data.extracted_profile || {};
-      const cards = [];
-      if ((ep.skills || []).length) {
-        cards.push(`
-          <div class="card">
-            <div class="card-head"><h3>Extracted &amp; Saved Skills (${ep.skills.length})</h3></div>
-            <div class="chip-group">${ep.skills.map(s => `<span class="chip">${escapeHtml(s)}</span>`).join('')}</div>
-          </div>
-        `);
-      }
-      if ((ep.experience || []).length) {
-        cards.push(`
-          <div class="card">
-            <div class="card-head"><h3>Experience (${ep.experience.length})</h3></div>
-            <div class="entries-list">${ep.experience.map(e => `
-              <div class="entry-card">
-                <strong>${escapeHtml(e.job_title || 'Role')}</strong>
-                <div class="entry-sub">${escapeHtml(e.company || '')}${e.start_date || e.end_date ? ` · ${escapeHtml([e.start_date, e.end_date].filter(Boolean).join(' – '))}` : ''}</div>
-              </div>
-            `).join('')}</div>
-          </div>
-        `);
-      }
-      if ((ep.education || []).length) {
-        cards.push(`
-          <div class="card">
-            <div class="card-head"><h3>Education (${ep.education.length})</h3></div>
-            <div class="entries-list">${ep.education.map(e => `
-              <div class="entry-card">
-                <strong>${escapeHtml(e.degree || 'Degree')}</strong>
-                <div class="entry-sub">${escapeHtml([e.institution, e.graduation_year ? String(e.graduation_year) : ''].filter(Boolean).join(' · '))}</div>
-              </div>
-            `).join('')}</div>
-          </div>
-        `);
-      }
-      if ((ep.projects || []).length) {
-        cards.push(`
-          <div class="card">
-            <div class="card-head"><h3>Projects (${ep.projects.length})</h3></div>
-            <div class="entries-list">${ep.projects.map(pr => `
-              <div class="entry-card">
-                <strong>${escapeHtml(pr.project_name || 'Project')}</strong>
-                ${pr.technologies ? `<div class="entry-sub">${escapeHtml(pr.technologies)}</div>` : ''}
-              </div>
-            `).join('')}</div>
-          </div>
-        `);
-      }
-      extractedWrap.innerHTML = cards.length ? `<div class="grid-2" style="margin-bottom:18px">${cards.join('')}</div>` : '';
-    }
   } catch (err) {
     wrap.innerHTML = `<p style="color:var(--text-muted);margin:0">Personal insights unavailable right now.</p>`;
     console.error('Recommendations error:', err);
   }
 }
 
-/* ---------- Two-Column Resume Upload, Processing & Structured Review ---------- */
-const fileInput = document.getElementById('resumeFile');
-const dropZone = document.getElementById('resumeDropZone');
-const selectedFileChip = document.getElementById('selectedFileChip');
-const parseBtn = document.getElementById('parseBtn');
-const resumeStatus = document.getElementById('resumeStatus');
+/* ---------- Resume Upload Banner Trigger & Extracted Profile Card ---------- */
+const resumeHeroUploadBtn = document.getElementById('resumeHeroUploadBtn');
+const resumeHeroFileInput = document.getElementById('resumeHeroFileInput');
+const resumeHeroStatus = document.getElementById('resumeHeroStatus');
 
-function setProcessingState(stage) {
-  const badge = document.getElementById('processBadge');
-  const progressWrap = document.getElementById('parseProgressWrap');
-  const progressBar = document.getElementById('parseProgressBar');
-  const stepUp = document.getElementById('stepUploaded');
-  const stepProc = document.getElementById('stepProcessing');
-  const stepRes = document.getElementById('stepResult');
-
-  [stepUp, stepProc, stepRes].forEach((el) => { el.className = 'step-pill'; });
-  stepRes.textContent = 'Parsed Successfully';
-
-  if (stage === 'ready') {
-    badge.textContent = 'Ready';
-    badge.className = 'badge badge-muted';
-    progressWrap.hidden = true;
-    progressBar.style.width = '0%';
-  } else if (stage === 'uploaded') {
-    badge.textContent = 'Uploaded';
-    badge.className = 'badge badge-admin';
-    stepUp.className = 'step-pill done';
-    progressWrap.hidden = false;
-    progressBar.style.width = '33%';
-  } else if (stage === 'processing') {
-    badge.textContent = 'Processing';
-    badge.className = 'badge badge-warn';
-    stepUp.className = 'step-pill done';
-    stepProc.className = 'step-pill active';
-    progressWrap.hidden = false;
-    progressBar.style.width = '68%';
-  } else if (stage === 'parsed') {
-    badge.textContent = 'Parsed Successfully';
-    badge.className = 'badge badge-ok';
-    stepUp.className = 'step-pill done';
-    stepProc.className = 'step-pill done';
-    stepRes.className = 'step-pill done';
-    progressWrap.hidden = false;
-    progressBar.style.width = '100%';
-  } else if (stage === 'failed') {
-    badge.textContent = 'Failed';
-    badge.className = 'badge badge-err';
-    stepUp.className = 'step-pill done';
-    stepProc.className = 'step-pill done';
-    stepRes.textContent = 'Failed';
-    stepRes.className = 'step-pill failed';
-    progressWrap.hidden = false;
-    progressBar.style.width = '100%';
-  }
+function safeExternalHref(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(s)) return `https://${s}`;
+  return null;
 }
 
-function setSelectedFile(file) {
-  setStatus(resumeStatus, '');
-  if (!file) {
-    selectedResumeFile = null;
-    selectedFileChip.hidden = true;
-    setProcessingState('ready');
-    return;
+function renderResumeExtractionCards(fileName, rawProfileData) {
+  const pd = rawProfileData || {};
+  const skills = Array.isArray(pd.skills) ? pd.skills : [];
+
+  const resultCard = document.getElementById('resumeHeroResultCard');
+  const resultTitle = document.getElementById('resumeHeroResultTitle');
+  const resultMeta = document.getElementById('resumeHeroResultMeta');
+  const skillsWrap = document.getElementById('resumeHeroSkillsWrap');
+  if (resultCard) resultCard.hidden = false;
+  if (resultTitle) resultTitle.textContent = fileName || 'Latest Uploaded Resume';
+  if (resultMeta) resultMeta.textContent = `${skills.length} skill(s) extracted`;
+  if (skillsWrap) {
+    skillsWrap.innerHTML = '';
+    if (skills.length) {
+      skills.forEach((sk) => {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = sk;
+        skillsWrap.appendChild(chip);
+      });
+    } else {
+      const emptyNote = document.createElement('span');
+      emptyNote.style.fontSize = '13px';
+      emptyNote.style.color = 'var(--text-muted)';
+      emptyNote.textContent = 'Not found in resume';
+      skillsWrap.appendChild(emptyNote);
+    }
   }
+
+  const profileCard = document.getElementById('resumeExtractedProfileCard');
+  const profileBody = document.getElementById('resumeExtractedProfileBody');
+  if (!profileCard || !profileBody) return;
+  profileCard.hidden = false;
+
+  const contact = pd.contact || {};
+  const links = pd.links || {};
+  const quals = pd.qualifications || {};
+
+  const fullName = pd.full_name || 'Not found in resume';
+  const email = pd.email || contact.email || 'Not found in resume';
+  const phone = pd.phone || contact.phone || 'Not found in resume';
+  const location = pd.location || contact.location || 'Not found in resume';
+
+  const linkDefs = [
+    ['LinkedIn', pd.linkedin_url || links.linkedin],
+    ['GitHub', pd.github_url || links.github],
+    ['Portfolio / Website', pd.portfolio_url || links.portfolio || links.website],
+  ];
+  const linksHtml = linkDefs.map(([label, val]) => {
+    const href = safeExternalHref(val);
+    return `
+      <div class="info-item">
+        <span>${escapeHtml(label)}</span>
+        ${href
+          ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="font-size:13.5px;font-weight:600;color:var(--primary);word-break:break-all">${escapeHtml(val)}</a>`
+          : `<strong style="color:var(--text-muted);font-weight:500">Not found in resume</strong>`}
+      </div>
+    `;
+  }).join('');
+
+  const summaryText = (pd.summary || quals.summary || '').trim();
+  const certs = Array.isArray(pd.certifications_items)
+    ? pd.certifications_items
+    : (Array.isArray(quals.certifications) ? quals.certifications : []);
+  const edu = Array.isArray(pd.education_items)
+    ? pd.education_items
+    : (Array.isArray(pd.education) ? pd.education : []);
+  const exp = Array.isArray(pd.experience_items)
+    ? pd.experience_items
+    : (Array.isArray(pd.experience) ? pd.experience : []);
+  const proj = Array.isArray(pd.projects_items)
+    ? pd.projects_items
+    : (Array.isArray(pd.projects) ? pd.projects : []);
+
+  const certsHtml = certs.length
+    ? `<div class="chip-group" style="margin-top:10px">${certs.map(c => {
+        const meta = [c.issuing_organization, c.issue_date].filter(Boolean).join(' · ');
+        const lbl = meta ? `${c.certification_name} (${meta})` : (c.certification_name || 'Certification');
+        return `<span class="badge badge-admin">${escapeHtml(lbl)}</span>`;
+      }).join('')}</div>`
+    : `<p style="margin:8px 0 0;font-size:13px;color:var(--text-muted)">No certifications listed in resume.</p>`;
+
+  const eduHtml = edu.length
+    ? `<div class="entries-list">${edu.map(e => `
+        <div class="entry-card" style="background:#F8FAFC">
+          <strong>${escapeHtml(e.degree || 'Degree')}</strong>
+          <div class="entry-sub">${escapeHtml([e.institution, e.field_of_study, e.graduation_year ? String(e.graduation_year) : '', e.grade].filter(Boolean).join(' · ') || 'Not found in resume')}</div>
+        </div>
+      `).join('')}</div>`
+    : `<p style="margin:0;font-size:13px;color:var(--text-muted)">Not found in resume</p>`;
+
+  const expHtml = exp.length
+    ? `<div class="entries-list">${exp.map(e => {
+        const dates = [e.start_date, e.end_date].filter(Boolean).join(' – ');
+        const sub = [e.company, dates].filter(Boolean).join(' · ');
+        const lines = String(e.description || '').split('\n').map(s => s.trim()).filter(Boolean);
+        const bullets = lines.length
+          ? `<ul style="margin:8px 0 0 18px;padding:0;font-size:13px;color:var(--text-secondary);line-height:1.5">${lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+          : '';
+        return `
+          <div class="entry-card" style="background:#F8FAFC">
+            <strong>${escapeHtml(e.job_title || 'Role')}</strong>
+            ${sub ? `<div class="entry-sub">${escapeHtml(sub)}</div>` : ''}
+            ${bullets}
+          </div>
+        `;
+      }).join('')}</div>`
+    : `<p style="margin:0;font-size:13px;color:var(--text-muted)">Not found in resume</p>`;
+
+  const projHtml = proj.length
+    ? `<div class="entries-list">${proj.map(pr => {
+        const techTags = String(pr.technologies || '').split(',').map(s => s.trim()).filter(Boolean);
+        const techHtml = techTags.length
+          ? `<div class="chip-group" style="margin:6px 0 0;gap:4px">${techTags.map(t => `<span class="chip" style="padding:2px 8px;font-size:11px">${escapeHtml(t)}</span>`).join('')}</div>`
+          : '';
+        const pHref = safeExternalHref(pr.project_url);
+        return `
+          <div class="entry-card" style="background:#F8FAFC">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${escapeHtml(pr.project_name || 'Project')}</strong>
+              ${pHref ? `<a href="${escapeHtml(pHref)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--primary)">Project Link</a>` : ''}
+            </div>
+            ${techHtml}
+            ${pr.description ? `<p class="entry-desc" style="margin-top:6px">${escapeHtml(pr.description)}</p>` : ''}
+          </div>
+        `;
+      }).join('')}</div>`
+    : `<p style="margin:0;font-size:13px;color:var(--text-muted)">Not found in resume</p>`;
+
+  profileBody.innerHTML = `
+    <div style="display:grid;gap:18px">
+      <div>
+        <h4 style="margin:0 0 10px;font-size:14px;color:#0F172A">Identity &amp; Contact</h4>
+        <div class="info-grid" style="margin-bottom:0">
+          <div class="info-item"><span>Full Name</span><strong>${escapeHtml(fullName)}</strong></div>
+          <div class="info-item"><span>Email</span><strong>${escapeHtml(email)}</strong></div>
+          <div class="info-item"><span>Phone</span><strong>${escapeHtml(phone)}</strong></div>
+          <div class="info-item"><span>Location</span><strong>${escapeHtml(location)}</strong></div>
+          ${linksHtml}
+        </div>
+      </div>
+
+      <div>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Qualifications &amp; Certifications</h4>
+        <div class="entry-card" style="background:#F8FAFC">
+          <p style="margin:0;font-size:13.5px;color:var(--text-secondary);line-height:1.55">${escapeHtml(summaryText || 'Not found in resume')}</p>
+          ${certsHtml}
+        </div>
+      </div>
+
+      <div>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Education (${edu.length})</h4>
+        ${eduHtml}
+      </div>
+
+      <div>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Experience (${exp.length})</h4>
+        ${expHtml}
+      </div>
+
+      <div>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Projects (${proj.length})</h4>
+        ${projHtml}
+      </div>
+    </div>
+  `;
+}
+
+resumeHeroUploadBtn?.addEventListener('click', () => {
+  if (!resumeHeroFileInput) return;
+  resumeHeroFileInput.value = '';
+  resumeHeroFileInput.click();
+});
+
+resumeHeroFileInput?.addEventListener('change', async () => {
+  const file = resumeHeroFileInput.files?.[0];
+  if (!file) return;
   const lower = (file.name || '').trim().toLowerCase();
   const mime = (file.type || '').trim().toLowerCase();
   const isPdf = lower.endsWith('.pdf') || (!lower.includes('.') && mime === 'application/pdf');
@@ -461,282 +528,32 @@ function setSelectedFile(file) {
     !lower.includes('.') && mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   );
   if (!isPdf && !isDocx) {
-    selectedResumeFile = null;
-    selectedFileChip.hidden = true;
-    setProcessingState('failed');
-    setStatus(resumeStatus, 'Please select a PDF or DOCX file.', true);
+    if (resumeHeroStatus) setStatus(resumeHeroStatus, 'Please select a PDF or DOCX file.', true);
     return;
   }
   if (file.size > 10 * 1024 * 1024) {
-    selectedResumeFile = null;
-    selectedFileChip.hidden = true;
-    setProcessingState('failed');
-    setStatus(resumeStatus, 'File exceeds the 10 MB maximum size limit.', true);
+    if (resumeHeroStatus) setStatus(resumeHeroStatus, 'File exceeds the 10 MB maximum size limit.', true);
     return;
   }
-  selectedResumeFile = file;
-  document.getElementById('selectedFileType').textContent = isPdf ? 'PDF' : 'DOCX';
-  document.getElementById('selectedFileName').textContent = file.name;
-  document.getElementById('selectedFileSize').textContent = formatBytes(file.size);
-  selectedFileChip.hidden = false;
-  setProcessingState('uploaded');
-}
 
-fileInput.addEventListener('change', () => setSelectedFile(fileInput.files[0] || null));
-document.getElementById('replaceFileBtn').addEventListener('click', () => {
-  fileInput.value = '';
-  fileInput.click();
-});
-
-dropZone.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  dropZone.classList.add('dragover');
-});
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-dropZone.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-  if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-    setSelectedFile(e.dataTransfer.files[0]);
+  if (resumeHeroUploadBtn) {
+    resumeHeroUploadBtn.disabled = true;
+    resumeHeroUploadBtn.textContent = 'Uploading…';
   }
-});
+  if (resumeHeroStatus) setStatus(resumeHeroStatus, `Uploading and parsing ${file.name}…`);
 
-function renderExtractionSummary(pd, summaryOverride) {
-  const summary = summaryOverride || (() => {
-    const checks = [
-      ['Full Name', Boolean((pd.full_name || '').trim())],
-      ['Email', Boolean((pd.email || '').trim())],
-      ['Phone', Boolean((pd.phone || '').trim())],
-      ['Location', Boolean((pd.location || '').trim())],
-      ['Professional Summary', Boolean((pd.summary || '').trim())],
-      ['Skills', Boolean(pd.skills && pd.skills.length)],
-      ['Education', Boolean((pd.education_items && pd.education_items.length) || pd.education_text)],
-      ['Work Experience', Boolean((pd.experience_items && pd.experience_items.length) || pd.experience_text)],
-      ['Projects', Boolean((pd.projects_items && pd.projects_items.length) || pd.projects_text)],
-      ['Certifications', Boolean((pd.certifications_items && pd.certifications_items.length) || pd.certifications_text)],
-      ['LinkedIn', Boolean((pd.linkedin_url || '').trim())],
-      ['GitHub', Boolean((pd.github_url || '').trim())],
-      ['Portfolio', Boolean((pd.portfolio_url || '').trim())],
-    ];
-    return {
-      extraction_status: 'Completed',
-      fields_extracted: checks.filter(([, ok]) => ok).map(([label]) => label),
-      fields_missing: checks.filter(([, ok]) => !ok).map(([label]) => label),
-    };
-  })();
-
-  document.getElementById('extractionStatusLine').textContent = `Extraction Status: ${summary.extraction_status || 'Completed'}`;
-  const extWrap = document.getElementById('fieldsExtractedWrap');
-  const missWrap = document.getElementById('fieldsMissingWrap');
-  extWrap.innerHTML = '';
-  missWrap.innerHTML = '';
-
-  const extracted = summary.fields_extracted || [];
-  const missing = summary.fields_missing || [];
-
-  if (!extracted.length) {
-    const s = document.createElement('span');
-    s.className = 'summary-chip summary-chip-miss';
-    s.textContent = 'None detected';
-    extWrap.appendChild(s);
-  } else {
-    extracted.forEach((f) => {
-      const s = document.createElement('span');
-      s.className = 'summary-chip summary-chip-ok';
-      s.textContent = f;
-      extWrap.appendChild(s);
-    });
-  }
-
-  if (!missing.length) {
-    const s = document.createElement('span');
-    s.className = 'summary-chip summary-chip-ok';
-    s.textContent = 'All supported fields extracted';
-    missWrap.appendChild(s);
-  } else {
-    missing.forEach((f) => {
-      const s = document.createElement('span');
-      s.className = 'summary-chip summary-chip-miss';
-      s.textContent = f;
-      missWrap.appendChild(s);
-    });
-  }
-}
-
-function renderReviewSkills() {
-  const wrap = document.getElementById('revSkillsWrap');
-  wrap.innerHTML = '';
-  if (!reviewState.skills.length) {
-    const p = document.createElement('p');
-    p.textContent = 'No skills extracted.';
-    p.style.margin = '0';
-    wrap.appendChild(p);
-    return;
-  }
-  reviewState.skills.forEach((skill, idx) => {
-    const chip = document.createElement('span');
-    chip.className = 'skill-chip';
-    const label = document.createElement('span');
-    label.textContent = skill;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = '×';
-    btn.addEventListener('click', () => {
-      reviewState.skills.splice(idx, 1);
-      renderReviewSkills();
-    });
-    chip.append(label, btn);
-    wrap.appendChild(chip);
-  });
-}
-
-document.getElementById('revAddSkillBtn').addEventListener('click', () => {
-  const input = document.getElementById('revSkillInput');
-  const val = input.value.trim();
-  if (val && !reviewState.skills.includes(val)) {
-    reviewState.skills.push(val);
-    input.value = '';
-    renderReviewSkills();
-  }
-});
-
-function createField(labelText, value, onChange, type = 'text', span2 = false) {
-  const wrap = document.createElement('div');
-  wrap.className = span2 ? 'field span-2' : 'field';
-  const lbl = document.createElement('label');
-  lbl.textContent = labelText;
-  const el = type === 'textarea' ? document.createElement('textarea') : document.createElement('input');
-  if (type !== 'textarea') el.type = type;
-  el.value = value ?? '';
-  el.addEventListener('input', () => onChange(el.value));
-  wrap.append(lbl, el);
-  return wrap;
-}
-
-function renderEditableReviewCards(containerId, list, emptyMsg, fieldsBuilder) {
-  const container = document.getElementById(containerId);
-  container.innerHTML = '';
-  if (!list.length) {
-    const p = document.createElement('p');
-    p.textContent = emptyMsg;
-    p.style.margin = '0';
-    container.appendChild(p);
-    return;
-  }
-  list.forEach((item, idx) => {
-    const card = document.createElement('div');
-    card.className = 'entry-card';
-    const top = document.createElement('div');
-    top.className = 'card-head';
-    top.style.marginBottom = '10px';
-    const title = document.createElement('strong');
-    title.textContent = `Entry ${idx + 1}`;
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'btn-danger-outline btn-sm';
-    removeBtn.textContent = 'Remove';
-    removeBtn.addEventListener('click', () => {
-      list.splice(idx, 1);
-      renderAllReviewLists();
-    });
-    top.append(title, removeBtn);
-
-    const grid = document.createElement('div');
-    grid.className = 'form-grid';
-    fieldsBuilder(item).forEach((f) => grid.appendChild(f));
-    card.append(top, grid);
-    container.appendChild(card);
-  });
-}
-
-function renderAllReviewLists() {
-  renderReviewSkills();
-  renderEditableReviewCards('revEduList', reviewState.education, 'No education entries extracted.', (item) => [
-    createField('Degree', item.degree, (v) => { item.degree = v; }),
-    createField('Institution', item.institution, (v) => { item.institution = v; }),
-    createField('Field of Study', item.field_of_study, (v) => { item.field_of_study = v; }),
-    createField('Graduation Year', item.graduation_year, (v) => { item.graduation_year = v ? Number(v) : null; }, 'number'),
-    createField('Grade', item.grade, (v) => { item.grade = v; }),
-  ]);
-  renderEditableReviewCards('revExpList', reviewState.experience, 'No work experience extracted.', (item) => [
-    createField('Job Title', item.job_title, (v) => { item.job_title = v; }),
-    createField('Company', item.company, (v) => { item.company = v; }),
-    createField('Start Date', item.start_date, (v) => { item.start_date = v; }),
-    createField('End Date', item.end_date, (v) => { item.end_date = v; }),
-    createField('Description', item.description, (v) => { item.description = v; }, 'textarea', true),
-  ]);
-  renderEditableReviewCards('revProjList', reviewState.projects, 'No projects extracted.', (item) => [
-    createField('Project Name', item.project_name, (v) => { item.project_name = v; }),
-    createField('Technologies', item.technologies, (v) => { item.technologies = v; }),
-    createField('Project Link', item.project_url, (v) => { item.project_url = v; }, 'url', true),
-    createField('Description', item.description, (v) => { item.description = v; }, 'textarea', true),
-  ]);
-  renderEditableReviewCards('revCertList', reviewState.certifications, 'No certifications extracted.', (item) => [
-    createField('Certification Name', item.certification_name, (v) => { item.certification_name = v; }),
-    createField('Issuing Organization', item.issuing_organization, (v) => { item.issuing_organization = v; }),
-    createField('Date', item.issue_date, (v) => { item.issue_date = v; }),
-    createField('Credential URL', item.credential_url, (v) => { item.credential_url = v; }, 'url'),
-  ]);
-}
-
-document.getElementById('revAddEduBtn').addEventListener('click', () => {
-  reviewState.education.push({ degree: '', institution: '', field_of_study: '', graduation_year: null, grade: '' });
-  renderAllReviewLists();
-});
-document.getElementById('revAddExpBtn').addEventListener('click', () => {
-  reviewState.experience.push({ job_title: '', company: '', start_date: '', end_date: '', description: '' });
-  renderAllReviewLists();
-});
-document.getElementById('revAddProjBtn').addEventListener('click', () => {
-  reviewState.projects.push({ project_name: '', technologies: '', project_url: '', description: '' });
-  renderAllReviewLists();
-});
-document.getElementById('revAddCertBtn').addEventListener('click', () => {
-  reviewState.certifications.push({ certification_name: '', issuing_organization: '', issue_date: '', credential_url: '' });
-  renderAllReviewLists();
-});
-
-function populateReviewSections(pd, extractionSummary) {
-  document.getElementById('revFullName').value = pd.full_name || currentUser?.full_name || '';
-  document.getElementById('revEmail').value = pd.email || currentUser?.email || '';
-  document.getElementById('revPhone').value = pd.phone || '';
-  document.getElementById('revLocation').value = pd.location || '';
-  document.getElementById('revLinkedin').value = pd.linkedin_url || '';
-  document.getElementById('revGithub').value = pd.github_url || '';
-  document.getElementById('revPortfolio').value = pd.portfolio_url || '';
-  document.getElementById('revSummary').value = pd.summary || '';
-
-  reviewState = {
-    skills: Array.isArray(pd.skills) ? [...pd.skills] : [],
-    education: Array.isArray(pd.education_items) ? pd.education_items.map((x) => ({ ...x })) : [],
-    experience: Array.isArray(pd.experience_items) ? pd.experience_items.map((x) => ({ ...x })) : [],
-    projects: Array.isArray(pd.projects_items) ? pd.projects_items.map((x) => ({ ...x })) : [],
-    certifications: Array.isArray(pd.certifications_items) ? pd.certifications_items.map((x) => ({ ...x })) : [],
-  };
-
-  renderExtractionSummary(pd, extractionSummary);
-  renderAllReviewLists();
-  document.getElementById('resumeEmptyState').hidden = true;
-  document.getElementById('parsedReviewContainer').hidden = false;
-}
-
-parseBtn.addEventListener('click', async () => {
-  if (!selectedResumeFile) {
-    setStatus(resumeStatus, 'Please choose a PDF or DOCX resume first.', true);
-    return;
-  }
-  parseBtn.disabled = true;
-  setProcessingState('processing');
-  setStatus(resumeStatus, 'Processing resume…');
-  setStatus(document.getElementById('applyParsedStatus'), '');
-
-  const fd = new FormData();
-  fd.append('file', selectedResumeFile);
   try {
+    const fd = new FormData();
+    fd.append('file', file);
     const data = await apiFetch('/api/resumes/parse', { method: 'POST', body: fd });
-    setProcessingState('parsed');
-    setStatus(resumeStatus, 'Parsed successfully. Review and edit your details on the right.');
-    populateReviewSections(data.profile_data || {}, data.extraction_summary || null);
+    const pd = data.profile_data || {};
+    const skills = Array.isArray(pd.skills) ? pd.skills : [];
+
+    renderResumeExtractionCards(data.file_name || file.name, pd);
+
+    if (resumeHeroStatus) {
+      setStatus(resumeHeroStatus, `Parsed "${data.file_name || file.name}" successfully (${skills.length} skill(s) extracted).`);
+    }
     loadDashboard().catch(() => {});
   } catch (err) {
     if (err.status === 401) {
@@ -744,78 +561,14 @@ parseBtn.addEventListener('click', async () => {
       window.location.replace('login.html');
       return;
     }
-    setProcessingState('failed');
-    setStatus(resumeStatus, err.message || 'Resume parsing failed.', true);
+    if (resumeHeroStatus) setStatus(resumeHeroStatus, err.message || 'Resume parsing failed.', true);
   } finally {
-    parseBtn.disabled = false;
+    if (resumeHeroUploadBtn) {
+      resumeHeroUploadBtn.disabled = false;
+      resumeHeroUploadBtn.textContent = 'Resume Upload & Profile Extraction';
+    }
   }
 });
-
-async function saveReviewedProfile() {
-  const topBtn = document.getElementById('applyParsedBtn');
-  const botBtn = document.getElementById('applyParsedBottomBtn');
-  const status = document.getElementById('applyParsedStatus');
-  topBtn.disabled = true;
-  botBtn.disabled = true;
-  setStatus(status, 'Saving structured profile to database…');
-  try {
-    const updated = await apiFetch('/api/candidate/profile/apply-parsed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        profile: {
-          full_name: document.getElementById('revFullName').value.trim(),
-          phone: document.getElementById('revPhone').value.trim() || null,
-          location: document.getElementById('revLocation').value.trim() || null,
-          linkedin_url: document.getElementById('revLinkedin').value.trim() || null,
-          github_url: document.getElementById('revGithub').value.trim() || null,
-          portfolio_url: document.getElementById('revPortfolio').value.trim() || null,
-          summary: document.getElementById('revSummary').value.trim() || null,
-        },
-        skills: reviewState.skills,
-        education: reviewState.education.map((e) => ({
-          degree: e.degree || '',
-          institution: e.institution || '',
-          field_of_study: e.field_of_study || null,
-          graduation_year: e.graduation_year ? Number(e.graduation_year) : null,
-          grade: e.grade || null,
-        })),
-        experience: reviewState.experience.map((e) => ({
-          job_title: e.job_title || '',
-          company: e.company || '',
-          start_date: e.start_date || null,
-          end_date: e.end_date || null,
-          description: e.description || null,
-        })),
-        projects: reviewState.projects.map((p) => ({
-          project_name: p.project_name || '',
-          technologies: p.technologies || null,
-          project_url: p.project_url || null,
-          description: p.description || null,
-        })),
-        certifications: reviewState.certifications.map((c) => ({
-          certification_name: c.certification_name || '',
-          issuing_organization: c.issuing_organization || null,
-          issue_date: c.issue_date || null,
-          credential_url: c.credential_url || null,
-        })),
-      }),
-    });
-    if (updated?.profile) {
-      updateHeaderAndSettings(updated.profile);
-    }
-    setStatus(status, 'Profile saved successfully.');
-    loadDashboard().catch(() => {});
-  } catch (err) {
-    setStatus(status, err.message || 'Could not save profile.', true);
-  } finally {
-    topBtn.disabled = false;
-    botBtn.disabled = false;
-  }
-}
-
-document.getElementById('applyParsedBtn').addEventListener('click', saveReviewedProfile);
-document.getElementById('applyParsedBottomBtn').addEventListener('click', saveReviewedProfile);
 
 /* ---------- Settings Password Change ---------- */
 document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
@@ -861,7 +614,6 @@ document.getElementById('changePasswordForm').addEventListener('submit', async (
 
   applySidebarCollapseState();
   updateHeaderAndSettings(session.user);
-  setProcessingState('ready');
   appRoot.hidden = false;
 
   const initialHash = window.location.hash.replace('#', '');

@@ -77,6 +77,84 @@
     }
   }
 
+  async function loadCandidateBenchmark(roleName) {
+    const role = (roleName || '').trim();
+    const barsEl = document.getElementById('bmComparisonBars');
+    const chipsEl = document.getElementById('bmAnonymousScores');
+    const topicsEl = document.getElementById('bmPrepTopics');
+    if (!role) {
+      setText('bmMyScore', '—');
+      setText('bmAvgScore', '—');
+      setText('bmTopScore', '—');
+      setText('bmMyRank', '—');
+      setText('bmPercentileSub', 'Select a role to view benchmark');
+      if (barsEl) barsEl.innerHTML = '';
+      if (chipsEl) chipsEl.innerHTML = '';
+      if (topicsEl) topicsEl.innerHTML = '';
+      return;
+    }
+
+    try {
+      const bm = await apiFetch(`/api/candidate/benchmarks?role=${encodeURIComponent(role)}&t=${Date.now()}`, { cache: 'no-store' });
+      const mySc = Number(bm.my_score || 0);
+      const avgSc = Number(bm.avg_score || 0);
+      const topSc = Number(bm.top_score || 0);
+
+      setText('bmMyScore', `${mySc.toFixed(1)}%`);
+      setText('bmMyScoreSource', bm.score_source || 'Latest evaluation');
+      setText('bmAvgScore', `${avgSc.toFixed(1)}%`);
+      setText('bmTopScore', `${topSc.toFixed(1)}%`);
+      setText('bmMyRank', `#${bm.my_rank || 1} of ${bm.total_applicants || 1}`);
+      setText('bmPercentileSub', bm.percentile_label ? `${bm.percentile_label} of applicants` : 'Peer rank');
+
+      if (barsEl) {
+        const rows = [
+          { label: 'Your Score', val: mySc, color: '#2563EB' },
+          { label: 'Role Average', val: avgSc, color: '#64748B' },
+          { label: 'Top Score', val: topSc, color: '#16A34A' },
+        ];
+        barsEl.innerHTML = rows.map(item => `
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px">
+              <strong style="color:#0F172A">${escapeStr(item.label)}</strong>
+              <span class="mono" style="color:#334155">${item.val.toFixed(1)}%</span>
+            </div>
+            <div style="height:8px;border-radius:999px;background:#E2E8F0;overflow:hidden">
+              <div style="height:100%;width:${Math.min(100, Math.max(0, item.val))}%;background:${item.color};border-radius:999px"></div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      if (chipsEl) {
+        const breakdown = Array.isArray(bm.anonymous_breakdown) ? bm.anonymous_breakdown : [];
+        if (breakdown.length) {
+          chipsEl.innerHTML = breakdown.map(item => {
+            const cls = item.is_you ? 'badge badge-admin' : 'badge badge-muted';
+            return `<span class="${cls}">${escapeStr(item.label)}: ${Number(item.score || 0).toFixed(1)}%</span>`;
+          }).join('');
+        } else {
+          chipsEl.innerHTML = (bm.anonymous_scores || []).map(txt => `<span class="badge badge-muted">${escapeStr(txt)}</span>`).join('');
+        }
+      }
+
+      if (topicsEl) {
+        const topics = Array.isArray(bm.top_missing_topics) ? bm.top_missing_topics : [];
+        topicsEl.innerHTML = topics.length
+          ? topics.map(t => `<span class="chip">${escapeStr(t)}</span>`).join('')
+          : `<span class="badge badge-ok">Well aligned with top role requirements</span>`;
+      }
+    } catch (err) {
+      if (barsEl) {
+        barsEl.innerHTML = `<p class="msg msg-error" style="margin:0">${escapeStr(err.message || 'Unable to load benchmark.')}</p>`;
+      }
+    }
+  }
+
+  document.getElementById('candBenchmarkRoleSelect')?.addEventListener('change', (e) => {
+    loadCandidateBenchmark(e.target.value);
+  });
+
   async function loadCandidateApplicationsTab({ keepMsg = false } = {}) {
     const tbody = document.getElementById('candApplicationsTbody');
     if (!tbody) return;
@@ -85,6 +163,21 @@
     try {
       const data = await apiFetch(`/api/candidate/applications?t=${Date.now()}`, { cache: 'no-store' });
       const rows = data.applications || [];
+
+      const roleSel = document.getElementById('candBenchmarkRoleSelect');
+      if (roleSel) {
+        const prevRole = roleSel.value;
+        const uniqueRoles = Array.from(new Set(rows.map(r => r.role_title || 'General Track').filter(Boolean)));
+        if (uniqueRoles.length) {
+          roleSel.innerHTML = uniqueRoles.map(r => `<option value="${escapeStr(r)}">${escapeStr(r)}</option>`).join('');
+          roleSel.value = uniqueRoles.includes(prevRole) ? prevRole : uniqueRoles[0];
+          loadCandidateBenchmark(roleSel.value);
+        } else {
+          roleSel.innerHTML = '<option value="">No applied roles</option>';
+          loadCandidateBenchmark('');
+        }
+      }
+
       if (!rows.length) {
         tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-muted)">No applications tracked yet.</td></tr>`;
         return;
@@ -94,7 +187,7 @@
         const appId = app.application_id || roleTitle;
         return `
           <tr>
-            <td><strong>${escapeStr(roleTitle)}</strong></td>
+            <td><button type="button" class="btn-secondary btn-sm" data-select-benchmark="${escapeStr(roleTitle)}" style="border:none;background:transparent;padding:0;font-weight:700;color:#0F172A;cursor:pointer;text-align:left">${escapeStr(roleTitle)}</button></td>
             <td><span class="badge badge-admin">${escapeStr(app.source_ats || 'Direct')}</span></td>
             <td>${stageBadge(app.current_stage)}</td>
             <td>${outcomeBadge(app.final_outcome)}</td>
@@ -111,6 +204,14 @@
           </tr>
         `;
       }).join('');
+
+      tbody.querySelectorAll('button[data-select-benchmark]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sel = document.getElementById('candBenchmarkRoleSelect');
+          if (sel) sel.value = btn.dataset.selectBenchmark || '';
+          loadCandidateBenchmark(btn.dataset.selectBenchmark || '');
+        });
+      });
 
       tbody.querySelectorAll('button[data-delete-app]').forEach(btn => {
         btn.addEventListener('click', async () => {

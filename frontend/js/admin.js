@@ -527,11 +527,6 @@ async function loadUatAudit() {
       fill.style.background = met ? '#16A34A' : (pct >= 70 ? '#2563EB' : '#D97706');
     }
 
-    const badge = document.getElementById('uatTargetBadge');
-    if (badge) {
-      badge.textContent = total ? (met ? `PASS (${pct.toFixed(1)}% ≥ 85%)` : `BELOW TARGET (${pct.toFixed(1)}% / 85%)`) : 'NO RATINGS YET';
-    }
-
     const rows = data.entries || [];
     if (tbody) {
       tbody.innerHTML = rows.length
@@ -553,26 +548,6 @@ async function loadUatAudit() {
 }
 
 document.getElementById('refreshUatAuditBtn')?.addEventListener('click', loadUatAudit);
-document.getElementById('exportUatCsvBtn')?.addEventListener('click', async () => {
-  try {
-    const resp = await fetch('/api/admin/uat-audit/export', {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    });
-    if (!resp.ok) throw new Error(`Export failed (${resp.status})`);
-    const csvText = await resp.text();
-    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'uat-satisfaction-audit.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  } catch (err) {
-    console.error('CSV export failed:', err);
-  }
-});
 
 // ── LOGOUT & BOOTSTRAP ───────────────────────────────────────────────────────
 adminLogoutBtn?.addEventListener('click', () => signOut());
