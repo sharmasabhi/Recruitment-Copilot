@@ -109,6 +109,7 @@ function navigateTo(page) {
   if (window.location.hash !== `#${target}`) {
     history.replaceState(null, '', `#${target}`);
   }
+  window.scrollTo({ top: 0, behavior: 'auto' });
   closeMobileMenu();
   if (target === 'applications' && window.loadCandidateApplicationsTab) {
     window.loadCandidateApplicationsTab();
@@ -235,6 +236,7 @@ async function loadDashboard() {
 }
 
 const ROADMAP_DONE_KEY = 'rc_candidate_roadmap_done';
+let cachedRecommendedJobs = [];
 
 function getRoadmapDoneMap() {
   try {
@@ -250,6 +252,144 @@ function toggleRoadmapSkill(skill, done) {
   localStorage.setItem(ROADMAP_DONE_KEY, JSON.stringify(map));
 }
 
+function getDismissedRolesStorageKey() {
+  const userKey = String(currentUser?.id || currentUser?.email || 'anon').trim().toLowerCase() || 'anon';
+  return `rc_candidate_dismissed_roles_${userKey}`;
+}
+
+function normalizeRoleKey(role) {
+  return String(role || '').trim().toLowerCase();
+}
+
+function getDismissedRolesSet() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(getDismissedRolesStorageKey()) || '[]');
+    if (!Array.isArray(raw)) return new Set();
+    return new Set(raw.map(normalizeRoleKey).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissedRolesSet(roleSet) {
+  localStorage.setItem(getDismissedRolesStorageKey(), JSON.stringify(Array.from(roleSet)));
+}
+
+function renderRecommendedJobsView(jobs) {
+  const wrap = document.getElementById('candidateRecommendationsWrap');
+  if (!wrap) return;
+
+  if (!jobs.length) {
+    wrap.innerHTML = `<p style="color:var(--text-muted);margin:0">Upload a resume or add skills to unlock personalized job match insights.</p>`;
+    return;
+  }
+
+  const dismissedSet = getDismissedRolesSet();
+  const visibleJobs = jobs.filter(job => !dismissedSet.has(normalizeRoleKey(job.job_role)));
+  const hiddenCount = jobs.length - visibleJobs.length;
+
+  if (!visibleJobs.length) {
+    wrap.innerHTML = `
+      <div class="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:28px 20px">
+        <h3 style="margin:0">All recommended role cards are dismissed</h3>
+        <p style="margin:0 auto;max-width:460px;text-align:center">Restore the hidden role cards to review your skill gaps and AI Learning Roadmap.</p>
+        <button type="button" class="btn-secondary btn-sm" id="restoreDismissedRolesBtn">Restore Roles</button>
+      </div>
+    `;
+    document.getElementById('restoreDismissedRolesBtn')?.addEventListener('click', () => {
+      saveDismissedRolesSet(new Set());
+      renderRecommendedJobsView(cachedRecommendedJobs);
+    });
+    return;
+  }
+
+  const topJob = visibleJobs[0] || null;
+  const cardsHtml = `
+    <div class="grid-3" style="margin-bottom:16px">
+      ${visibleJobs.map(job => {
+        const pctVal = Number(job.match_score || 0);
+        const barCls = pctVal >= 85 ? 'lb-score-high' : (pctVal >= 60 ? 'lb-score-mid' : 'lb-score-low');
+        const matched = (job.matched_skills || []).slice(0, 4).map(s => `<span class="skill-tag-match">&#x2713; ${escapeHtml(s)}</span>`).join('');
+        const missing = (job.missing_skills || []).slice(0, 3).map(s => `<span class="skill-tag-miss">&#x2717; ${escapeHtml(s)}</span>`).join('');
+        return `
+          <div class="entry-card" style="background:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                <strong style="font-size:14.5px">${escapeHtml(job.job_role)}</strong>
+                <span class="role-card-header-right">
+                  <span class="mono ${barCls}" style="font-size:15px;font-weight:700">${pctVal.toFixed(1)}%</span>
+                  <button type="button" class="role-card-dismiss-btn" data-dismiss-role="${escapeHtml(job.job_role)}" aria-label="Remove role card" title="Remove role card">&times;</button>
+                </span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, pctVal)}%;background:${pctVal >= 85 ? 'var(--success-bright)' : 'var(--primary)'}"></div></div>
+            </div>
+            <div>
+              ${matched ? `<div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px">Matched</div><div class="chip-group" style="margin:0 0 8px;gap:4px">${matched}</div>` : ''}
+              ${missing ? `<div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px">Skill Gaps</div><div class="chip-group" style="margin:0;gap:4px">${missing}</div>` : `<span class="badge badge-ok">All core skills matched</span>`}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  const restoreBarHtml = hiddenCount > 0
+    ? `<div style="display:flex;justify-content:flex-end;margin:-6px 0 12px"><button type="button" class="btn-secondary btn-sm" id="restoreDismissedRolesBtn">Restore Roles (${hiddenCount})</button></div>`
+    : '';
+
+  const recs = topJob?.recommendations || {};
+  const doneMap = getRoadmapDoneMap();
+  const roadmapEntries = Object.entries(recs);
+  const roadmapHtml = roadmapEntries.length
+    ? `
+      <div style="border-top:1px solid var(--border);padding-top:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+          <strong style="font-size:14px">AI Learning Roadmap for ${escapeHtml(topJob.job_role)}</strong>
+          <span class="badge badge-warn">${roadmapEntries.length} skill${roadmapEntries.length === 1 ? '' : 's'} to strengthen</span>
+        </div>
+        ${roadmapEntries.map(([sk, course]) => {
+          const checked = doneMap[sk] ? 'checked' : '';
+          return `
+            <div class="roadmap-item">
+              <label class="roadmap-check">
+                <input type="checkbox" data-roadmap-skill="${escapeHtml(sk)}" ${checked}>
+                <span class="rec-skill">${escapeHtml(sk)}</span>
+              </label>
+              <span class="rec-course">${escapeHtml(course)}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+    : `<p style="color:var(--success);font-size:13.5px;margin:0">You cover 100% of core skills for ${escapeHtml(topJob?.job_role || 'your top role')}!</p>`;
+
+  wrap.innerHTML = cardsHtml + restoreBarHtml + roadmapHtml;
+
+  wrap.querySelectorAll('button[data-dismiss-role]').forEach(btn => {
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      const roleName = btn.dataset.dismissRole || '';
+      const updated = getDismissedRolesSet();
+      updated.add(normalizeRoleKey(roleName));
+      saveDismissedRolesSet(updated);
+      renderRecommendedJobsView(cachedRecommendedJobs);
+    });
+  });
+
+  document.getElementById('restoreDismissedRolesBtn')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    saveDismissedRolesSet(new Set());
+    renderRecommendedJobsView(cachedRecommendedJobs);
+  });
+
+  wrap.querySelectorAll('input[data-roadmap-skill]').forEach(cb => {
+    cb.addEventListener('change', (e) => {
+      toggleRoadmapSkill(e.target.dataset.roadmapSkill, e.target.checked);
+    });
+  });
+}
+
 async function loadPersonalRecommendations() {
   const wrap = document.getElementById('candidateRecommendationsWrap');
   const roleBadge = document.getElementById('heroTargetRoleBadge');
@@ -260,71 +400,8 @@ async function loadPersonalRecommendations() {
     const targetRoleLabel = `Target Role: ${data.target_role || 'Software & AI Engineer'}`;
     if (roleBadge) roleBadge.textContent = targetRoleLabel;
 
-    const jobs = data.recommended_jobs || [];
-    const topJob = jobs[0] || null;
-
-    if (!jobs.length) {
-      wrap.innerHTML = `<p style="color:var(--text-muted);margin:0">Upload a resume or add skills to unlock personalized job match insights.</p>`;
-    } else {
-      const cardsHtml = `
-        <div class="grid-3" style="margin-bottom:16px">
-          ${jobs.map(job => {
-            const pctVal = Number(job.match_score || 0);
-            const barCls = pctVal >= 85 ? 'lb-score-high' : (pctVal >= 60 ? 'lb-score-mid' : 'lb-score-low');
-            const matched = (job.matched_skills || []).slice(0, 4).map(s => `<span class="skill-tag-match">&#x2713; ${escapeHtml(s)}</span>`).join('');
-            const missing = (job.missing_skills || []).slice(0, 3).map(s => `<span class="skill-tag-miss">&#x2717; ${escapeHtml(s)}</span>`).join('');
-            return `
-              <div class="entry-card" style="background:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:10px">
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                    <strong style="font-size:14.5px">${escapeHtml(job.job_role)}</strong>
-                    <span class="mono ${barCls}" style="font-size:15px;font-weight:700">${pctVal.toFixed(1)}%</span>
-                  </div>
-                  <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, pctVal)}%;background:${pctVal >= 85 ? 'var(--success-bright)' : 'var(--primary)'}"></div></div>
-                </div>
-                <div>
-                  ${matched ? `<div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px">Matched</div><div class="chip-group" style="margin:0 0 8px;gap:4px">${matched}</div>` : ''}
-                  ${missing ? `<div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px">Skill Gaps</div><div class="chip-group" style="margin:0;gap:4px">${missing}</div>` : `<span class="badge badge-ok">All core skills matched</span>`}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
-
-      const recs = topJob?.recommendations || {};
-      const doneMap = getRoadmapDoneMap();
-      const roadmapEntries = Object.entries(recs);
-      const roadmapHtml = roadmapEntries.length
-        ? `
-          <div style="border-top:1px solid var(--border);padding-top:14px">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
-              <strong style="font-size:14px">AI Learning Roadmap for ${escapeHtml(topJob.job_role)}</strong>
-              <span class="badge badge-warn">${roadmapEntries.length} skill${roadmapEntries.length === 1 ? '' : 's'} to strengthen</span>
-            </div>
-            ${roadmapEntries.map(([sk, course]) => {
-              const checked = doneMap[sk] ? 'checked' : '';
-              return `
-                <div class="roadmap-item">
-                  <label class="roadmap-check">
-                    <input type="checkbox" data-roadmap-skill="${escapeHtml(sk)}" ${checked}>
-                    <span class="rec-skill">${escapeHtml(sk)}</span>
-                  </label>
-                  <span class="rec-course">${escapeHtml(course)}</span>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        `
-        : `<p style="color:var(--success);font-size:13.5px;margin:0">You cover 100% of core skills for ${escapeHtml(topJob?.job_role || 'your top role')}!</p>`;
-
-      wrap.innerHTML = cardsHtml + roadmapHtml;
-      wrap.querySelectorAll('input[data-roadmap-skill]').forEach(cb => {
-        cb.addEventListener('change', (e) => {
-          toggleRoadmapSkill(e.target.dataset.roadmapSkill, e.target.checked);
-        });
-      });
-    }
+    cachedRecommendedJobs = data.recommended_jobs || [];
+    renderRecommendedJobsView(cachedRecommendedJobs);
   } catch (err) {
     wrap.innerHTML = `<p style="color:var(--text-muted);margin:0">Personal insights unavailable right now.</p>`;
     console.error('Recommendations error:', err);
@@ -426,17 +503,43 @@ function renderResumeExtractionCards(fileName, rawProfileData) {
       }).join('')}</div>`
     : `<p style="margin:8px 0 0;font-size:13px;color:var(--text-muted)">No certifications listed in resume.</p>`;
 
+  function formatEducationEntry(e) {
+    let degreeTitle = String(e.degree || '').replace(/\s+/g, ' ').trim();
+    const tailParts = [
+      e.institution,
+      e.field_of_study,
+      e.graduation_year ? String(e.graduation_year) : '',
+      e.grade,
+    ]
+      .map(v => String(v || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+
+    // Join wrapped split degree titles like "M.S. in Artificial Intelligence &" + "Linguistics".
+    while (/(?:&|\band|\bin|\bof|[,/\-–—])$/i.test(degreeTitle) && tailParts.length) {
+      const nextPart = tailParts.shift();
+      degreeTitle = `${degreeTitle} ${nextPart}`.replace(/\s+/g, ' ').trim();
+    }
+    return {
+      degreeTitle: degreeTitle || 'Degree',
+      subtitle: tailParts.join(' · ') || 'Not found in resume',
+    };
+  }
+
   const eduHtml = edu.length
-    ? `<div class="entries-list">${edu.map(e => `
-        <div class="entry-card" style="background:#F8FAFC">
-          <strong>${escapeHtml(e.degree || 'Degree')}</strong>
-          <div class="entry-sub">${escapeHtml([e.institution, e.field_of_study, e.graduation_year ? String(e.graduation_year) : '', e.grade].filter(Boolean).join(' · ') || 'Not found in resume')}</div>
-        </div>
-      `).join('')}</div>`
+    ? `<div class="entries-list">${edu.map((e, idx) => {
+        const formatted = formatEducationEntry(e);
+        return `
+          <div class="entry-card" style="background:#F8FAFC">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--primary);margin-bottom:4px">Education (${idx + 1})</div>
+            <strong>${escapeHtml(formatted.degreeTitle)}</strong>
+            <div class="entry-sub">${escapeHtml(formatted.subtitle)}</div>
+          </div>
+        `;
+      }).join('')}</div>`
     : `<p style="margin:0;font-size:13px;color:var(--text-muted)">Not found in resume</p>`;
 
   const expHtml = exp.length
-    ? `<div class="entries-list">${exp.map(e => {
+    ? `<div class="entries-list">${exp.map((e, idx) => {
         const dates = [e.start_date, e.end_date].filter(Boolean).join(' – ');
         const sub = [e.company, dates].filter(Boolean).join(' · ');
         const lines = String(e.description || '').split('\n').map(s => s.trim()).filter(Boolean);
@@ -445,6 +548,7 @@ function renderResumeExtractionCards(fileName, rawProfileData) {
           : '';
         return `
           <div class="entry-card" style="background:#F8FAFC">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--primary);margin-bottom:4px">Experience (${idx + 1})</div>
             <strong>${escapeHtml(e.job_title || 'Role')}</strong>
             ${sub ? `<div class="entry-sub">${escapeHtml(sub)}</div>` : ''}
             ${bullets}
@@ -454,7 +558,7 @@ function renderResumeExtractionCards(fileName, rawProfileData) {
     : `<p style="margin:0;font-size:13px;color:var(--text-muted)">Not found in resume</p>`;
 
   const projHtml = proj.length
-    ? `<div class="entries-list">${proj.map(pr => {
+    ? `<div class="entries-list">${proj.map((pr, idx) => {
         const techTags = String(pr.technologies || '').split(',').map(s => s.trim()).filter(Boolean);
         const techHtml = techTags.length
           ? `<div class="chip-group" style="margin:6px 0 0;gap:4px">${techTags.map(t => `<span class="chip" style="padding:2px 8px;font-size:11px">${escapeHtml(t)}</span>`).join('')}</div>`
@@ -462,6 +566,7 @@ function renderResumeExtractionCards(fileName, rawProfileData) {
         const pHref = safeExternalHref(pr.project_url);
         return `
           <div class="entry-card" style="background:#F8FAFC">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--primary);margin-bottom:4px">Project (${idx + 1})</div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <strong>${escapeHtml(pr.project_name || 'Project')}</strong>
               ${pHref ? `<a href="${escapeHtml(pHref)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--primary)">Project Link</a>` : ''}
@@ -495,17 +600,17 @@ function renderResumeExtractionCards(fileName, rawProfileData) {
       </div>
 
       <div>
-        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Education (${edu.length})</h4>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Education</h4>
         ${eduHtml}
       </div>
 
       <div>
-        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Experience (${exp.length})</h4>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Experience</h4>
         ${expHtml}
       </div>
 
       <div>
-        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Projects (${proj.length})</h4>
+        <h4 style="margin:0 0 8px;font-size:14px;color:#0F172A">Projects</h4>
         ${projHtml}
       </div>
     </div>
@@ -597,6 +702,77 @@ document.getElementById('changePasswordForm').addEventListener('submit', async (
     setStatus(status, err.message || 'Failed to update password.', true);
   } finally {
     btn.disabled = false;
+  }
+});
+
+/* ---------- Settings Self-Delete Account Modal ---------- */
+const deleteAccountBtn = document.getElementById('settingsDeleteAccountBtn');
+const deleteAccountModal = document.getElementById('deleteAccountModal');
+const deleteAccountCloseBtn = document.getElementById('deleteAccountCloseBtn');
+const cancelDeleteAccountBtn = document.getElementById('cancelDeleteAccountBtn');
+const confirmDeleteAccountBtn = document.getElementById('confirmDeleteAccountBtn');
+const deleteAccountErrorMsg = document.getElementById('deleteAccountErrorMsg');
+
+function closeDeleteAccountModal() {
+  if (deleteAccountModal) deleteAccountModal.hidden = true;
+  if (deleteAccountErrorMsg) {
+    deleteAccountErrorMsg.textContent = '';
+    deleteAccountErrorMsg.hidden = true;
+  }
+  if (confirmDeleteAccountBtn) {
+    confirmDeleteAccountBtn.disabled = false;
+    confirmDeleteAccountBtn.textContent = 'Delete Permanently';
+  }
+  if (cancelDeleteAccountBtn) cancelDeleteAccountBtn.disabled = false;
+}
+
+deleteAccountBtn?.addEventListener('click', () => {
+  if (!deleteAccountModal) return;
+  closeDeleteAccountModal();
+  deleteAccountModal.hidden = false;
+});
+
+deleteAccountCloseBtn?.addEventListener('click', closeDeleteAccountModal);
+cancelDeleteAccountBtn?.addEventListener('click', closeDeleteAccountModal);
+deleteAccountModal?.addEventListener('click', (e) => {
+  if (e.target === deleteAccountModal) closeDeleteAccountModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && deleteAccountModal && !deleteAccountModal.hidden) {
+    closeDeleteAccountModal();
+  }
+});
+
+confirmDeleteAccountBtn?.addEventListener('click', async () => {
+  if (confirmDeleteAccountBtn) {
+    confirmDeleteAccountBtn.disabled = true;
+    confirmDeleteAccountBtn.textContent = 'Deleting…';
+  }
+  if (cancelDeleteAccountBtn) cancelDeleteAccountBtn.disabled = true;
+  if (deleteAccountErrorMsg) {
+    deleteAccountErrorMsg.textContent = '';
+    deleteAccountErrorMsg.hidden = true;
+  }
+
+  try {
+    await apiFetch('/api/auth/me', { method: 'DELETE' });
+    try {
+      localStorage.removeItem(getDismissedRolesStorageKey());
+    } catch {
+      // Ignore storage cleanup errors
+    }
+    clearToken();
+    window.location.replace('login.html');
+  } catch (err) {
+    if (deleteAccountErrorMsg) {
+      deleteAccountErrorMsg.textContent = err.message || 'Failed to delete account.';
+      deleteAccountErrorMsg.hidden = false;
+    }
+    if (confirmDeleteAccountBtn) {
+      confirmDeleteAccountBtn.disabled = false;
+      confirmDeleteAccountBtn.textContent = 'Delete Permanently';
+    }
+    if (cancelDeleteAccountBtn) cancelDeleteAccountBtn.disabled = false;
   }
 });
 

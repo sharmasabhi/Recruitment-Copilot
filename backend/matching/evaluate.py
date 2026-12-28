@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 import re
 from typing import Any
+import urllib.request
 
 from matching.embeddings import compute_semantic_score
 from matching.normalizer import extract_skills_from_text, normalize_skills
 from matching.skill_gap import generate_skill_gap, learning_path
+
+logger = logging.getLogger(__name__)
 
 YEAR_RANGE_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 EXP_YEARS_TEXT_RE = re.compile(r"(\d{1,2})\s*(?:\+|plus)?\s*(?:years?|yrs?)\s*(?:of\s+)?(?:experience|exp)?", re.I)
@@ -178,11 +184,95 @@ def _education_score(candidate: dict[str, Any], jd_education: list[str]) -> floa
 
 
 def _fit_label(score: float) -> str:
-    if score >= 80.0:
+    if score >= 85.0:
         return "Strong Fit"
     if score >= 60.0:
         return "Moderate Fit"
     return "Low Fit"
+
+
+def _default_hiring_recommendation(score: float) -> str:
+    if score >= 85.0:
+        return "Strong Fit — Recommended for Technical Interview"
+    if score >= 60.0:
+        return "Moderate Fit — Review Skill Gaps & Screening"
+    return "Low Fit — Hold / Upskilling Recommended"
+
+
+def _llm_evaluate_rubric(
+    candidate_name: str,
+    job_role: str,
+    cand_skills: list[str],
+    jd_required: list[str],
+    years_exp: float,
+    min_exp_years: int,
+    matched_skills: list[str],
+    missing_skills: list[str],
+) -> dict[str, Any] | None:
+    """Optional LLM matching rubric when OPENAI_API_KEY is configured."""
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    enabled = os.getenv("ENABLE_LLM_MATCHING", "true").strip().lower() not in {"0", "false", "no"}
+    if not api_key or not enabled:
+        return None
+
+    model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+    prompt = (
+        f"Role: {job_role}\n"
+        f"Candidate: {candidate_name}\n"
+        f"Estimated Candidate Experience: {years_exp} years (JD minimum: {min_exp_years} years)\n"
+        f"JD Required Skills: {', '.join(jd_required) or 'Unspecified'}\n"
+        f"Candidate Normalized Skills: {', '.join(cand_skills) or 'None listed'}\n"
+        f"Deterministic Matched Skills: {', '.join(matched_skills) or 'None'}\n"
+        f"Deterministic Missing Skills: {', '.join(missing_skills) or 'None'}\n\n"
+        "Return strict JSON with keys: "
+        "'skill_match_pct' (0-100 float), 'experience_match_pct' (0-100 float), "
+        "'missing_skills' (list of clean skill strings), 'hiring_recommendation' (concise 1 sentence recommendation)."
+    )
+    payload = {
+        "model": model_name,
+        "temperature": 0.1,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": "You are an ATS hiring rubric evaluator. Output valid JSON only."},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        parsed = json.loads(body["choices"][0]["message"]["content"])
+        return {
+            "skill_match_pct": round(min(100.0, max(0.0, float(parsed.get("skill_match_pct", 0)))), 1),
+            "experience_match_pct": round(min(100.0, max(0.0, float(parsed.get("experience_match_pct", 0)))), 1),
+            "missing_skills": normalize_skills(parsed.get("missing_skills") or missing_skills),
+            "hiring_recommendation": str(parsed.get("hiring_recommendation") or "").strip(),
+            "evaluator_backend": model_name,
+        }
+    except Exception as exc:
+        logger.info("LLM matching rubric fallback (%s): %s", model_name, exc)
+        return None
+
+
+def compute_weighted_final_score(
+    skill_score: float | None = 0.0,
+    experience_score: float | None = 0.0,
+    education_score: float | None = 0.0,
+    interview_score: float | None = 0.0,
+) -> float:
+    """Compute Milestone 4 weighted FinalScore = 0.40*Skill + 0.30*Experience + 0.20*Education + 0.10*Interview."""
+    total = (
+        0.40 * float(skill_score or 0.0)
+        + 0.30 * float(experience_score or 0.0)
+        + 0.20 * float(education_score or 0.0)
+        + 0.10 * float(interview_score or 0.0)
+    )
+    return round(max(0.0, min(100.0, total)), 2)
 
 
 def evaluate_candidate(candidate: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
@@ -243,6 +333,22 @@ def evaluate_candidate(candidate: dict[str, Any], job: dict[str, Any]) -> dict[s
     exp_score = float(raw_exp_score) if raw_exp_score is not None else 0.0
     edu_score = float(raw_edu_score) if raw_edu_score is not None else 0.0
 
+    years_exp = _estimate_experience_years(candidate)
+    llm_rubric = _llm_evaluate_rubric(
+        candidate_name=candidate_name,
+        job_role=job_role,
+        cand_skills=cand_skills,
+        jd_required=jd_required,
+        years_exp=years_exp,
+        min_exp_years=int(job.get("min_experience_years") or 0),
+        matched_skills=matched_skills,
+        missing_skills=missing_skills,
+    )
+    if llm_rubric:
+        skill_score = round(min(100.0, 0.75 * skill_score + 0.25 * llm_rubric["skill_match_pct"]), 2)
+        if raw_exp_score is not None:
+            exp_score = round(min(100.0, 0.75 * exp_score + 0.25 * llm_rubric["experience_match_pct"]), 2)
+
     matching_score = round(
         min(
             100.0,
@@ -257,15 +363,30 @@ def evaluate_candidate(candidate: dict[str, Any], job: dict[str, Any]) -> dict[s
         1,
     )
 
-    years_exp = _estimate_experience_years(candidate)
     fit_label = _fit_label(matching_score)
+    hiring_recommendation = (
+        (llm_rubric or {}).get("hiring_recommendation")
+        or _default_hiring_recommendation(matching_score)
+    )
+    interview_score = round(max(0.0, min(100.0, float(candidate.get("interview_score") or 0.0))), 1)
+    final_score = compute_weighted_final_score(skill_score, exp_score, edu_score, interview_score)
+
+    score_weights = {
+        "skill": round(w_skill, 2),
+        "semantic": round(w_sem, 2),
+        "experience": round(w_exp, 2),
+        "education": round(w_edu, 2),
+    }
 
     skill_gap_report = {
         "Candidate": candidate_name,
         "Job Role": job_role,
         "Match Score": matching_score,
+        "FinalScore": final_score,
+        "hiring_recommendation": hiring_recommendation,
         "Matched Skills": matched_skills,
         "Missing Skills": missing_skills,
+        "learning_path": recommendations,
         "Recommendations": recommendations,
     }
 
@@ -282,17 +403,23 @@ def evaluate_candidate(candidate: dict[str, Any], job: dict[str, Any]) -> dict[s
         "matching_score": matching_score,
         "hiring_score": matching_score,
         "Match Score": matching_score,
+        "FinalScore": final_score,
         "fit_label": fit_label,
         "match_tier": fit_label,
+        "hiring_recommendation": hiring_recommendation,
         "skill_score": round(skill_score, 1),
         "semantic_score": round(semantic_score, 1),
         "experience_score": round(exp_score, 1),
         "education_score": round(edu_score, 1),
+        "interview_score": interview_score,
+        "score_weights": score_weights,
         "experience_years_estimated": years_exp,
         "embedding_backend": embedding_backend,
+        "llm_rubric": llm_rubric,
         "candidate_skills_normalized": cand_skills,
         "matched_skills": matched_skills,
         "missing_skills": missing_skills,
+        "learning_path": recommendations,
         "Matched Skills": matched_skills,
         "Missing Skills": missing_skills,
         "Learning Path": recommendations,
@@ -301,18 +428,33 @@ def evaluate_candidate(candidate: dict[str, Any], job: dict[str, Any]) -> dict[s
     }
 
 
-def rank_candidates(candidates: list[dict[str, Any]], job: dict[str, Any]) -> list[dict[str, Any]]:
-    """Evaluate 100% of candidates and return them sorted descending by matching_score."""
+def rank_candidates(
+    candidates: list[dict[str, Any]],
+    job: dict[str, Any],
+    sort_by_final_score: bool = False,
+) -> list[dict[str, Any]]:
+    """Evaluate 100% of candidates and return them sorted descending by matching_score or FinalScore."""
     evaluated = [evaluate_candidate(cand, job) for cand in candidates]
-    evaluated.sort(
-        key=lambda item: (
-            item["matching_score"],
-            item["skill_score"],
-            item["semantic_score"],
-            item["candidate_name"].lower(),
-        ),
-        reverse=True,
-    )
+    if sort_by_final_score:
+        evaluated.sort(
+            key=lambda item: (
+                item["FinalScore"],
+                item["matching_score"],
+                item["skill_score"],
+                item["candidate_name"].lower(),
+            ),
+            reverse=True,
+        )
+    else:
+        evaluated.sort(
+            key=lambda item: (
+                item["matching_score"],
+                item["skill_score"],
+                item["semantic_score"],
+                item["candidate_name"].lower(),
+            ),
+            reverse=True,
+        )
     for idx, item in enumerate(evaluated, start=1):
         item["rank"] = idx
     return evaluated

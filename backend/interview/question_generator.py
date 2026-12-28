@@ -1198,10 +1198,11 @@ def generate_questions(
     skills: list[str] | None = None,
     count: int = 5,
     question_type: str = "open_ended",
+    level: str | None = None,
 ) -> dict[str, Any]:
     """Generate 1 to 10 unique role- and difficulty-specific open-ended, MCQ, or mixed questions."""
     resolved_role = _resolve_role(role)
-    norm_diff = _normalize_difficulty(difficulty)
+    norm_diff = _normalize_difficulty(level if level is not None else difficulty)
     norm_skills = normalize_skills(skills or [])
     safe_count = clamp_question_count(count)
     norm_type = normalize_question_type(question_type)

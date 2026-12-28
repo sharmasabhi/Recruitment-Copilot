@@ -45,7 +45,6 @@
     const card = document.getElementById('candSimSessionCard');
     const wrap = document.getElementById('candSimQuestionsWrap');
     const meta = document.getElementById('candSimSessionMeta');
-    const eng = document.getElementById('candSimEngineBadge');
     if (!card || !wrap) return;
 
     card.hidden = false;
@@ -54,7 +53,6 @@
     if (meta) {
       meta.textContent = `${session.job_role} (${session.difficulty}) · ${sessionFmt} · ${qTotal} Question${qTotal === 1 ? '' : 's'} · Session ${session.session_id.slice(0, 8)}`;
     }
-    if (eng) eng.textContent = `Engine: ${session.engine || 'Ready'}`;
     setMsg('candSimCompleteStatus', '');
     updateProgress();
 

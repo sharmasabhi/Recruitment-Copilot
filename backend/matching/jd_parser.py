@@ -28,7 +28,7 @@ PREFERRED_SECTION_RE = re.compile(
 )
 
 REQUIRED_SECTION_RE = re.compile(
-    r"(?im)^\s*(?:required\s+skills|must\s+have|requirements|qualifications|skills)\s*[:\-]?\s*(.*)$"
+    r"(?im)^\s*(?:required\s+skills|technical\s+skills|core\s+skills|must\s+have(?:\s+skills)?|requirements|qualifications|skills)\s*[:\-–]\s*(.+)$"
 )
 
 
@@ -80,9 +80,12 @@ def _extract_explicit_skill_tokens(text: str) -> list[str]:
     for line in text.splitlines():
         m = REQUIRED_SECTION_RE.match(line)
         if m and m.group(1).strip():
-            parts = re.split(r"[,;|/]+", m.group(1))
+            # Preserve compound tokens like CI/CD while splitting spaced slashes, ampersands, and "and".
+            parts = re.split(r"[,;|]+|\s+/\s+|\s+&\s+|\s+\band\b\s+", m.group(1), flags=re.IGNORECASE)
             for part in parts:
-                cleaned = part.strip(" .•-*")
+                cleaned = part.strip(" .•-*:")
+                if not cleaned or cleaned.endswith(":"):
+                    continue
                 if 1 <= len(cleaned) <= 40 and len(cleaned.split()) <= 4:
                     tokens.append(cleaned)
     return normalize_skills(tokens)

@@ -232,9 +232,15 @@
         </div>
 
         <div class="card" style="margin-bottom:0">
-          <div class="card-head">
+          <div class="card-head" style="gap:10px;flex-wrap:wrap">
             <h3>Recent ATS &amp; Pipeline Activity</h3>
-            <span class="badge badge-muted">Pipeline Feed</span>
+            <div style="display:flex;align-items:center;gap:10px">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#64748B;cursor:pointer;white-space:nowrap">
+                <input type="checkbox" id="hrToggleOrphanedLogs">
+                Show deleted / orphaned
+              </label>
+              <span class="badge badge-muted">Pipeline Feed</span>
+            </div>
           </div>
           <div class="activity-list" id="hrRecentAtsTimeline">
             <div class="skeleton" style="height:44px"></div>
@@ -388,9 +394,15 @@
       </div>
 
       <div class="card">
-        <div class="card-head">
+        <div class="card-head" style="gap:10px;flex-wrap:wrap">
           <h3>Candidate Voice Screenings</h3>
-          <button type="button" class="btn-secondary btn-sm" id="btn-refresh-voice-screenings">Refresh</button>
+          <div style="display:flex;align-items:center;gap:12px">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#64748B;cursor:pointer;white-space:nowrap">
+              <input type="checkbox" id="hrToggleOrphanedVoice" checked>
+              Show deleted / orphaned
+            </label>
+            <button type="button" class="btn-secondary btn-sm" id="btn-refresh-voice-screenings">Refresh</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -531,7 +543,7 @@
           <div class="card-head">
             <div>
               <h3 style="font-size:15.5px;font-weight:700;color:#0F172A;margin:0 0 2px">3. Interview Performance by Role &amp; Difficulty</h3>
-              <span style="font-size:12.5px;color:#64748B">Average overall, technical, clarity, and completeness scores</span>
+              <span style="font-size:12.5px;color:#64748B">Average overall interview scores and selection outcomes by role.</span>
             </div>
           </div>
           <div class="table-wrap">
@@ -541,12 +553,11 @@
                   <th>Role &amp; Difficulty</th>
                   <th>Runs</th>
                   <th>Avg Score</th>
-                  <th>Tech / Clarity / Comp</th>
                   <th>Outcomes</th>
                 </tr>
               </thead>
               <tbody id="anRoleDiffTbody">
-                <tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">Loading interview analytics…</td></tr>
+                <tr><td colspan="4" style="text-align:center;padding:24px;color:var(--text-muted)">Loading interview analytics…</td></tr>
               </tbody>
             </table>
           </div>
@@ -668,7 +679,7 @@
 </div><!-- /app-layout -->
 
 <script src="js/auth.js?v=8"></script>
-<script src="js/hr.js?v=5"></script>
+<script src="js/hr.js?v=8"></script>
 <script src="js/milestone3_admin.js?v=16"></script>
 </body>
 </html>

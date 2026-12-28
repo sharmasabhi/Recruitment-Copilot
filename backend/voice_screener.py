@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import threading
 from typing import Any
@@ -220,7 +221,15 @@ def _transcribe_via_openai_api(audio_bytes: bytes, filename: str) -> str | None:
     boundary = f"----RCBoundary{uuid.uuid4().hex}"
     safe_name = Path(filename or "audio.wav").name
     ext = Path(safe_name).suffix.lower()
-    mime = "audio/webm" if ext == ".webm" else "audio/wav"
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".webm": "audio/webm",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".flac": "audio/flac",
+        ".wav": "audio/wav",
+    }
+    mime = mime_map.get(ext, "audio/wav")
 
     parts = [
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n".encode("utf-8"),
@@ -315,6 +324,8 @@ def transcribe_audio_bytes(
         raise ValueError("Uploaded audio file is empty.")
 
     # 1. Local OpenAI Whisper (base)
+    ext = Path(filename or "audio.wav").suffix.lower() or ".wav"
+    decoder_missing = False
     model = _get_whisper_model() if allow_local_whisper else None
     if model is not None:
         pcm = _decode_audio_to_16k_mono(audio_bytes)
@@ -327,24 +338,30 @@ def transcribe_audio_bytes(
             except Exception as exc:
                 logger.warning("Whisper PCM transcription failed: %s", exc)
         else:
-            suffix = Path(filename or "audio.webm").suffix.lower() or ".webm"
-            tmp_path = None
-            try:
-                with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-                    tmp.write(audio_bytes)
-                    tmp_path = tmp.name
-                res = model.transcribe(tmp_path, fp16=False)
-                txt = str(res.get("text") or "").strip()
-                if txt:
-                    return txt, "whisper-base"
-            except Exception as exc:
-                logger.warning("Whisper file transcription failed: %s", exc)
-            finally:
-                if tmp_path:
-                    try:
-                        os.unlink(tmp_path)
-                    except OSError:
-                        pass
+            if shutil.which("ffmpeg") is None:
+                decoder_missing = True
+                logger.warning("Cannot decode %s audio via Whisper: ffmpeg binary not found on PATH.", ext)
+            else:
+                tmp_path = None
+                try:
+                    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+                        tmp.write(audio_bytes)
+                        tmp_path = tmp.name
+                    res = model.transcribe(tmp_path, fp16=False)
+                    txt = str(res.get("text") or "").strip()
+                    if txt:
+                        return txt, "whisper-base"
+                except FileNotFoundError as exc:
+                    decoder_missing = True
+                    logger.warning("Whisper file transcription missing decoder/ffmpeg (%s): %s", ext, exc)
+                except Exception as exc:
+                    logger.warning("Whisper file transcription failed (%s): %s", ext, exc)
+                finally:
+                    if tmp_path:
+                        try:
+                            os.unlink(tmp_path)
+                        except OSError:
+                            pass
 
     # 2. Cloud OpenAI Whisper API
     cloud_txt = _transcribe_via_openai_api(audio_bytes, filename)
@@ -360,6 +377,12 @@ def transcribe_audio_bytes(
     if transcript_hint and transcript_hint.strip():
         return transcript_hint.strip(), "web-speech-fallback"
 
+    if decoder_missing or (ext in {".mp3", ".webm", ".m4a", ".ogg", ".flac"} and shutil.which("ffmpeg") is None):
+        raise ValueError(
+            f"Could not decode {ext} audio offline because ffmpeg / an audio decoder is not installed on this server. "
+            "Install ffmpeg, configure OPENAI_API_KEY, enter text in Live Speech Preview, or upload a WAV file."
+        )
+
     raise ValueError(
-        "Could not transcribe audio offline. Please ensure Whisper/SpeechRecognition is available or provide/speak a clear WAV recording."
+        "Could not transcribe audio offline. Please ensure Whisper/SpeechRecognition is available or provide/speak a clear MP3/WAV recording."
     )

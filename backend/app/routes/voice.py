@@ -287,7 +287,7 @@ async def screen_voice_candidate(
     if not audio_bytes and not transcript_override and not transcript_hint:
         raise HTTPException(
             status_code=400,
-            detail="Provide a recorded/uploaded audio file (.wav/.webm) or a transcript to evaluate.",
+            detail="Provide a recorded/uploaded audio file (.mp3/.wav/.webm) or a transcript to evaluate.",
         )
 
     if transcript_override:
@@ -418,17 +418,22 @@ def list_voice_screenings(
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id::text AS id, candidate_id::text AS candidate_id,
-                       candidate_name, candidate_email, job_role,
-                       expected_keywords, matched_keywords, missing_keywords,
-                       transcript, word_count,
-                       fluency_bonus::float AS fluency_bonus,
-                       voice_score::float AS voice_score,
-                       resume_score::float AS resume_score,
-                       final_score::float AS final_score,
-                       engine, created_at
-                FROM public.voice_screenings
-                ORDER BY created_at DESC
+                SELECT v.id::text AS id, v.candidate_id::text AS candidate_id,
+                       v.candidate_name, v.candidate_email, v.job_role,
+                       v.expected_keywords, v.matched_keywords, v.missing_keywords,
+                       v.transcript, v.word_count,
+                       v.fluency_bonus::float AS fluency_bonus,
+                       v.voice_score::float AS voice_score,
+                       v.resume_score::float AS resume_score,
+                       v.final_score::float AS final_score,
+                       v.engine, v.created_at,
+                       NOT EXISTS (
+                           SELECT 1 FROM public.users u
+                           WHERE u.id = v.candidate_id
+                              OR (COALESCE(v.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(v.candidate_email))
+                       ) AS is_orphaned
+                FROM public.voice_screenings v
+                ORDER BY v.created_at DESC
                 LIMIT %s
                 """,
                 (limit,),

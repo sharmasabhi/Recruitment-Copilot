@@ -1,6 +1,9 @@
 import io
+import json
+import os
 from pathlib import Path
 import re
+import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 import fitz
@@ -212,16 +215,27 @@ def _parse_education(section_text: str | None) -> list[dict]:
         return []
 
     degree_kw = re.compile(r"\b(ph\.?d|doctorate|m\.?s\.?|m\.?sc|m\.?tech|mba|master|b\.?s\.?|b\.?sc|b\.?tech|b\.?e\.?|bachelor|diploma)\b", re.I)
+    trailing_connector_re = re.compile(r"(?:&|\band|\bin|\bof|[,/\-–—])$", re.IGNORECASE)
+    school_kw_re = re.compile(r"\b(university|college|institute|school|academy|polytechnic|iit|nit|mit|stanford|harvard|berkeley|cmu)\b", re.I)
     items: list[dict] = []
     i = 0
     while i < len(lines) and len(items) < 6:
         line = lines[i]
         if degree_kw.search(line):
-            degree = line[:150]
+            degree = line.strip()[:150]
             institution = ""
             grad_year = None
             grade = None
             j = i + 1
+            if (
+                j < len(lines)
+                and trailing_connector_re.search(degree)
+                and not degree_kw.search(lines[j])
+                and not school_kw_re.search(lines[j])
+                and not lines[j].lower().startswith(("gpa", "cgpa", "grade", "dean"))
+            ):
+                degree = re.sub(r"\s+", " ", f"{degree} {lines[j].strip()}").strip()[:150]
+                j += 1
             if j < len(lines) and not degree_kw.search(lines[j]) and not lines[j].lower().startswith(("gpa", "cgpa", "grade")):
                 inst_line = lines[j]
                 years = YEAR_RE.findall(inst_line)
@@ -407,6 +421,104 @@ def _normalize_url(raw: str | None) -> str | None:
     return f"https://{val}"
 
 
+def enrich_structured_profile(parsed: dict | None) -> dict:
+    """Attach structured contact, links, qualifications, education, experience, and projects while keeping flat keys."""
+    pd = dict(parsed or {})
+    edu = list(pd.get("education_items") or pd.get("education") or [])
+    exp = list(pd.get("experience_items") or pd.get("experience") or [])
+    proj = list(pd.get("projects_items") or pd.get("projects") or [])
+    certs = list(pd.get("certifications_items") or pd.get("certifications") or [])
+    skills = list(pd.get("skills") or [])
+
+    linkedin = pd.get("linkedin_url") or (pd.get("links") or {}).get("linkedin")
+    github = pd.get("github_url") or (pd.get("links") or {}).get("github")
+    portfolio = pd.get("portfolio_url") or (pd.get("links") or {}).get("portfolio") or (pd.get("links") or {}).get("website")
+
+    email = pd.get("email") or (pd.get("contact") or {}).get("email")
+    phone = pd.get("phone") or (pd.get("contact") or {}).get("phone")
+    location = pd.get("location") or (pd.get("contact") or {}).get("location")
+    summary = pd.get("summary") or (pd.get("qualifications") or {}).get("summary")
+
+    pd["contact"] = {
+        "email": email,
+        "phone": phone,
+        "location": location,
+    }
+    pd["links"] = {
+        "linkedin": linkedin,
+        "github": github,
+        "portfolio": portfolio,
+        "website": portfolio,
+    }
+    pd["qualifications"] = {
+        "summary": summary,
+        "certifications": certs,
+    }
+    pd["education"] = edu
+    pd["experience"] = exp
+    pd["projects"] = proj
+    pd["education_items"] = edu
+    pd["experience_items"] = exp
+    pd["projects_items"] = proj
+    pd["certifications_items"] = certs
+    pd["skills"] = skills
+    return pd
+
+
+def _llm_enrich_missing_fields(text: str, base: dict) -> dict:
+    """Optionally enrich missing structured fields using OpenAI when OPENAI_API_KEY is set."""
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key or not text.strip():
+        return base
+    # Skip external network call if deterministic extraction already populated core sections
+    if base.get("full_name") and base.get("summary") and base.get("experience_items") and base.get("education_items"):
+        return base
+    try:
+        prompt = (
+            "Extract candidate resume details as strict JSON with keys: "
+            "full_name, location, summary, skills (list), "
+            "education (list of {degree, institution, graduation_year, grade}), "
+            "experience (list of {job_title, company, start_date, end_date, description}), "
+            "projects (list of {project_name, technologies, description, project_url}), "
+            "certifications (list of {certification_name, issuing_organization, issue_date}). "
+            "Return null or [] if missing.\n\nResume:\n" + text[:6000]
+        )
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps({
+                "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": prompt}],
+            }).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        content = payload["choices"][0]["message"]["content"]
+        extra = json.loads(content)
+        if not isinstance(extra, dict):
+            return base
+        merged = dict(base)
+        for k in ("full_name", "location", "summary"):
+            if not merged.get(k) and extra.get(k):
+                merged[k] = str(extra[k]).strip()
+        if not merged.get("skills") and isinstance(extra.get("skills"), list):
+            merged["skills"] = [str(s).strip() for s in extra["skills"] if str(s).strip()]
+        for dst, src in (
+            ("education_items", "education"),
+            ("experience_items", "experience"),
+            ("projects_items", "projects"),
+            ("certifications_items", "certifications"),
+        ):
+            if not merged.get(dst) and isinstance(extra.get(src), list):
+                merged[dst] = extra[src]
+        return merged
+    except Exception:
+        return base
+
+
 def parse_text(text: str) -> dict:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     email_match = EMAIL_RE.search(text)
@@ -433,6 +545,12 @@ def parse_text(text: str) -> dict:
 
     loc_match = re.search(r"(?im)^\s*Location\s*:\s*(.+)$", text)
     location = loc_match.group(1).strip()[:120] if loc_match else None
+    if not location:
+        for hdr_line in lines[:6]:
+            city_m = re.search(r"\b([A-Z][a-zA-Z .'-]+,\s*(?:[A-Z]{2}|[A-Z][a-zA-Z]+))\b", hdr_line)
+            if city_m and "@" not in city_m.group(1):
+                location = city_m.group(1).strip()[:120]
+                break
 
     urls = re.findall(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[^\s,)]+|github\.com/[^\s,)]+)", text, re.I)
     urls += re.findall(r"https?://[^\s,)]+", text)
@@ -442,7 +560,7 @@ def parse_text(text: str) -> dict:
 
     sections = _extract_sections(text)
 
-    return {
+    base = {
         "full_name": name,
         "email": email_match.group(0) if email_match else None,
         "phone": phone_match.group(0).strip() if phone_match else None,
@@ -461,3 +579,5 @@ def parse_text(text: str) -> dict:
         "github_url": github_url,
         "portfolio_url": portfolio_url,
     }
+    enriched = _llm_enrich_missing_fields(text, base)
+    return enrich_structured_profile(enriched)

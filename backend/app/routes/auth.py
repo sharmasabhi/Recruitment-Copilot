@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from app.auth import (
     authenticate_user,
@@ -9,6 +9,9 @@ from app.auth import (
     require_candidate,
     revoke_token,
 )
+from app.db import get_db_connection
+from app.routes.admin import _cascade_delete_candidate_in_tx, _cleanup_uploaded_files
+from app.routes.matching import remove_cached_report
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -78,6 +81,32 @@ def me(current_user: dict = Depends(get_current_user)):
         "user": current_user,
         "redirect_to": _redirect_for_role(current_user["role"]),
     }
+
+
+@router.delete("/me")
+def delete_own_account(
+    current_user: dict = Depends(get_current_user),
+    authorization: str = Header(default=""),
+):
+    """Permanently delete the authenticated candidate's own account and cascaded records."""
+    user_id = str(current_user.get("id") or "")
+    email = (current_user.get("email") or "").strip().lower()
+    if current_user.get("role") != "candidate" or email in {"admin@resume.com", "hr@resume.com"}:
+        raise HTTPException(status_code=403, detail="Only candidate accounts can be self-deleted here.")
+
+    file_paths: list[str] = []
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            file_paths = _cascade_delete_candidate_in_tx(cur, user_id)
+        conn.commit()
+
+    _cleanup_uploaded_files(file_paths)
+    remove_cached_report(user_id)
+    if authorization.startswith("Bearer "):
+        token = authorization[len("Bearer "):].strip()
+        if token:
+            revoke_token(token)
+    return {"status": "ok", "message": "Account deleted permanently.", "candidate_id": user_id}
 
 
 @router.get("/candidate/profile")

@@ -169,8 +169,67 @@
       }
     });
 
+    const EMAIL_DOMAIN_TYPOS = {
+      'gmail.co': 'gmail.com',
+      'gmmail.com': 'gmail.com',
+      'gmal.com': 'gmail.com',
+      'gamil.com': 'gmail.com',
+      'gmail.con': 'gmail.com',
+      'gmail.cm': 'gmail.com',
+      'gmail.om': 'gmail.com',
+      'gmail.ocm': 'gmail.com',
+      'gnail.com': 'gmail.com',
+      'gmaill.com': 'gmail.com',
+      'gimail.com': 'gmail.com',
+      'gmai.com': 'gmail.com',
+      'yaho.com': 'yahoo.com',
+      'yahoo.co': 'yahoo.com',
+      'yahoo.con': 'yahoo.com',
+      'yahoo.cm': 'yahoo.com',
+      'yhoo.com': 'yahoo.com',
+      'yahho.com': 'yahoo.com',
+      'outlok.com': 'outlook.com',
+      'outlook.co': 'outlook.com',
+      'outlook.con': 'outlook.com',
+      'outlook.cm': 'outlook.com',
+      'outllok.com': 'outlook.com',
+      'hotmial.com': 'hotmail.com',
+      'hotmail.co': 'hotmail.com',
+      'hotmail.con': 'hotmail.com',
+      'hotmail.cm': 'hotmail.com',
+      'homtail.com': 'hotmail.com',
+      'iclod.com': 'icloud.com',
+      'icloud.co': 'icloud.com',
+      'icloud.con': 'icloud.com',
+      'protonmal.com': 'protonmail.com',
+      'protonmail.co': 'protonmail.com',
+      'protonmail.con': 'protonmail.com',
+    };
+
+    function getEmailDomainTypoSuggestion(email) {
+      const clean = String(email || '').trim().toLowerCase();
+      const atIdx = clean.indexOf('@');
+      if (atIdx <= 0) return '';
+      const local = clean.slice(0, atIdx);
+      const domain = clean.slice(atIdx + 1);
+      const suggested = EMAIL_DOMAIN_TYPOS[domain];
+      return suggested ? `Did you mean ${local}@${suggested}? Please fix the email domain.` : '';
+    }
+
     registerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const regEmailInput = document.getElementById('regEmail');
+      const cleanEmail = regEmailInput.value.trim().toLowerCase();
+      regEmailInput.value = cleanEmail;
+
+      const typoError = getEmailDomainTypoSuggestion(cleanEmail);
+      if (typoError) {
+        registerStatus.textContent = typoError;
+        registerStatus.className = 'msg msg-error';
+        regEmailInput.focus();
+        return;
+      }
+
       const passwordVal = document.getElementById('regPassword').value;
       const confirmVal = document.getElementById('regConfirmPassword').value;
       if (passwordVal !== confirmVal) {
@@ -189,7 +248,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             full_name: document.getElementById('regName').value.trim(),
-            email: document.getElementById('regEmail').value.trim(),
+            email: cleanEmail,
             password: passwordVal,
           }),
         });

@@ -30,6 +30,7 @@ from feedback_service import get_feedback_summary
 from interview.db_store import ensure_milestone3_tables
 from matching.embeddings import active_embedding_backend
 from matching.evaluate import evaluate_candidate
+from matching.normalizer import normalize_skill
 from voice_screener import get_speech_service_health
 
 _SERVICE_STARTED_AT = time.monotonic()
@@ -594,7 +595,7 @@ def admin_analytics(_hr_user: dict = Depends(require_hr_manager)):
             int_missing_counts: Counter = Counter()
             for r in cur.fetchall():
                 for c in (r.get("missing_concepts") or []):
-                    clean = str(c or "").strip()
+                    clean = normalize_skill(str(c or ""))
                     if clean:
                         int_missing_counts[clean] += 1
 
@@ -1163,4 +1164,157 @@ def admin_deployment_health(_admin_user: dict = Depends(require_admin)):
             "reachable": streamlit_probe["reachable"],
             "status_code": streamlit_probe["status_code"],
         },
+    }
+
+
+def purge_demo_logs_in_db(
+    orphaned_only: bool = True,
+    include_interviews: bool = False,
+    dry_run: bool = False,
+) -> dict[str, int]:
+    """
+    Safely preview or purge test voice screenings and ATS activity logs.
+
+    Only runs when explicitly invoked via Admin purge endpoint or CLI helper—
+    never triggered automatically on normal candidate deletion.
+    """
+    ensure_milestone3_tables()
+    ensure_milestone4_tables()
+
+    deleted_voice = 0
+    deleted_ats = 0
+    deleted_interviews = 0
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            if dry_run:
+                if orphaned_only:
+                    cur.execute(
+                        """
+                        SELECT COUNT(*) AS cnt FROM public.voice_screenings v
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM public.users u
+                            WHERE u.id = v.candidate_id
+                               OR (COALESCE(v.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(v.candidate_email))
+                        )
+                        """
+                    )
+                    deleted_voice = int((cur.fetchone() or {}).get("cnt") or 0)
+                    cur.execute(
+                        """
+                        SELECT COUNT(*) AS cnt FROM public.ats_sync_logs l
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM public.users u
+                            WHERE COALESCE(l.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(l.candidate_email)
+                        )
+                        """
+                    )
+                    deleted_ats = int((cur.fetchone() or {}).get("cnt") or 0)
+                    if include_interviews:
+                        cur.execute(
+                            """
+                            SELECT COUNT(*) AS cnt FROM public.interview_reports r
+                            WHERE NOT EXISTS (
+                                SELECT 1 FROM public.users u
+                                WHERE u.id = r.candidate_id
+                                   OR (COALESCE(r.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(r.candidate_email))
+                            )
+                            """
+                        )
+                        deleted_interviews = int((cur.fetchone() or {}).get("cnt") or 0)
+                else:
+                    cur.execute("SELECT COUNT(*) AS cnt FROM public.voice_screenings")
+                    deleted_voice = int((cur.fetchone() or {}).get("cnt") or 0)
+                    cur.execute("SELECT COUNT(*) AS cnt FROM public.ats_sync_logs")
+                    deleted_ats = int((cur.fetchone() or {}).get("cnt") or 0)
+                    if include_interviews:
+                        cur.execute("SELECT COUNT(*) AS cnt FROM public.interview_reports")
+                        deleted_interviews = int((cur.fetchone() or {}).get("cnt") or 0)
+                return {
+                    "voice_screenings": deleted_voice,
+                    "ats_sync_logs": deleted_ats,
+                    "interview_reports": deleted_interviews,
+                }
+
+            if orphaned_only:
+                cur.execute(
+                    """
+                    DELETE FROM public.voice_screenings v
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM public.users u
+                        WHERE u.id = v.candidate_id
+                           OR (COALESCE(v.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(v.candidate_email))
+                    )
+                    """
+                )
+                deleted_voice = int(cur.rowcount or 0)
+                cur.execute(
+                    """
+                    DELETE FROM public.ats_sync_logs l
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM public.users u
+                        WHERE COALESCE(l.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(l.candidate_email)
+                    )
+                    """
+                )
+                deleted_ats = int(cur.rowcount or 0)
+                if include_interviews:
+                    cur.execute(
+                        """
+                        DELETE FROM public.interview_reports r
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM public.users u
+                            WHERE u.id = r.candidate_id
+                               OR (COALESCE(r.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(r.candidate_email))
+                        )
+                        """
+                    )
+                    deleted_interviews = int(cur.rowcount or 0)
+            else:
+                cur.execute("DELETE FROM public.voice_screenings")
+                deleted_voice = int(cur.rowcount or 0)
+                cur.execute("DELETE FROM public.ats_sync_logs")
+                deleted_ats = int(cur.rowcount or 0)
+                cur.execute(
+                    "UPDATE public.profiles SET voice_score = NULL, voice_transcript = NULL, final_score = NULL"
+                )
+                if include_interviews:
+                    cur.execute("DELETE FROM public.interview_reports")
+                    deleted_interviews = int(cur.rowcount or 0)
+                    cur.execute("DELETE FROM public.interview_sessions")
+        conn.commit()
+
+    return {
+        "voice_screenings": deleted_voice,
+        "ats_sync_logs": deleted_ats,
+        "interview_reports": deleted_interviews,
+    }
+
+
+class PurgeDemoLogsRequest(BaseModel):
+    confirm_phrase: str = Field(..., min_length=1, max_length=64)
+    orphaned_only: bool = True
+    include_interviews: bool = False
+
+
+@router.post("/demo/purge-logs")
+def admin_purge_demo_logs(
+    body: PurgeDemoLogsRequest,
+    _admin_user: dict = Depends(require_admin),
+):
+    """Guarded Admin-only endpoint to purge stale demo voice screenings and ATS logs."""
+    if body.confirm_phrase.strip() != "PURGE_DEMO_LOGS":
+        raise HTTPException(
+            status_code=400,
+            detail="Confirmation failed. Pass confirm_phrase='PURGE_DEMO_LOGS' to proceed.",
+        )
+    counts = purge_demo_logs_in_db(
+        orphaned_only=body.orphaned_only,
+        include_interviews=body.include_interviews,
+        dry_run=False,
+    )
+    return {
+        "status": "ok",
+        "orphaned_only": body.orphaned_only,
+        "deleted": counts,
     }

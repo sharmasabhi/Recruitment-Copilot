@@ -283,16 +283,26 @@
     });
   }
 
+  let cachedDashboardLogs = [];
+  let cachedDashboardResumes = [];
+  let cachedVoiceScreenings = [];
+
   function renderRecentAtsTimeline(logs, resumesFallback = []) {
+    cachedDashboardLogs = Array.isArray(logs) ? logs : [];
+    cachedDashboardResumes = Array.isArray(resumesFallback) ? resumesFallback : [];
     const container = document.getElementById('hrRecentAtsTimeline');
     if (!container) return;
-    if (logs.length) {
-      container.innerHTML = logs.slice(0, 8).map(log => {
+    const showOrphaned = Boolean(document.getElementById('hrToggleOrphanedLogs')?.checked);
+    const filteredLogs = showOrphaned ? cachedDashboardLogs : cachedDashboardLogs.filter(l => !l.is_orphaned);
+
+    if (filteredLogs.length) {
+      container.innerHTML = filteredLogs.slice(0, 8).map(log => {
         const ok = String(log.result || '').toLowerCase().startsWith('success');
+        const orphanTag = log.is_orphaned ? ` <span class="badge badge-muted" style="font-size:10px;padding:1px 6px;margin-left:4px">(deleted candidate)</span>` : '';
         return `
           <div class="activity-item">
             <div style="min-width:0">
-              <strong style="display:block;font-size:13.5px">${escapeHtml(log.candidate_name || 'Candidate')} · <span style="color:#2563EB">${escapeHtml(String(log.provider || '').toUpperCase())}</span></strong>
+              <strong style="display:block;font-size:13.5px">${escapeHtml(log.candidate_name || 'Candidate')}${orphanTag} · <span style="color:#2563EB">${escapeHtml(String(log.provider || '').toUpperCase())}</span></strong>
               <div style="font-size:12.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(log.action)}: ${escapeHtml(log.status_pushed || '—')}</div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
@@ -319,8 +329,16 @@
       `).join('');
       return;
     }
-    container.innerHTML = `<div class="empty-state" style="padding:24px"><p style="margin:0">No pipeline activity recorded yet.</p></div>`;
+    const hiddenOrphaned = cachedDashboardLogs.length - filteredLogs.length;
+    const emptyHint = hiddenOrphaned > 0
+      ? `No active candidate activity (${hiddenOrphaned} deleted-candidate log${hiddenOrphaned === 1 ? '' : 's'} hidden).`
+      : 'No pipeline activity recorded yet.';
+    container.innerHTML = `<div class="empty-state" style="padding:24px"><p style="margin:0">${escapeHtml(emptyHint)}</p></div>`;
   }
+
+  document.getElementById('hrToggleOrphanedLogs')?.addEventListener('change', () => {
+    renderRecentAtsTimeline(cachedDashboardLogs, cachedDashboardResumes);
+  });
 
   // ── 2. CANDIDATES DIRECTORY & PROFILE MODAL ─────────────────────────────────
   function renderCandidateSkillFilterPills(list) {
@@ -738,12 +756,26 @@ PyTorch, FastAPI, Kubernetes`;
     const topAvg = topCount
       ? (list.reduce((sum, item) => sum + Number(item.overall_score ?? item.matching_score ?? 0), 0) / topCount).toFixed(1)
       : '0.0';
-    const topStrong = list.filter(item => Number(item.overall_score ?? item.matching_score ?? 0) >= 80).length;
+    const topStrong = list.filter(item => Number(item.overall_score ?? item.matching_score ?? 0) >= 85).length;
 
     latestMatchPayload = {
       ...data,
       ranked_candidates: list,
-      skill_gap_reports: list.map(i => i.skill_gap_report).filter(Boolean),
+      skill_gap_reports: list.map(i => {
+        const r = i.skill_gap_report || {};
+        const recs = r.learning_path || r['Learning Path'] || r.Recommendations || i.learning_path || i.Recommendations || {};
+        return {
+          ...r,
+          Candidate: r.Candidate || i.candidate_name || i.Candidate || 'Candidate',
+          'Job Role': r['Job Role'] || i['Job Role'] || 'Target Role',
+          'Match Score': r['Match Score'] ?? i.matching_score ?? 0,
+          hiring_recommendation: r.hiring_recommendation || i.hiring_recommendation || '',
+          matched_skills: i.matched_skills || r['Matched Skills'] || [],
+          missing_skills: i.missing_skills || r['Missing Skills'] || [],
+          learning_path: recs,
+          Recommendations: recs,
+        };
+      }),
     };
 
     const panel = document.getElementById('matchingResultsPanel');
@@ -766,8 +798,8 @@ PyTorch, FastAPI, Kubernetes`;
     body.innerHTML = list.map((c, idx) => {
       const rank = idx + 1;
       const numScore = Number(c.overall_score ?? c.matching_score ?? 0);
-      const fitLabel = c.fit_label || (numScore >= 80 ? 'Strong Fit' : (numScore >= 60 ? 'Moderate Fit' : 'Low Fit'));
-      const fitCls = numScore >= 80 ? 'fit-strong' : (numScore >= 60 ? 'fit-moderate' : 'fit-low');
+      const fitLabel = c.fit_label || (numScore >= 85 ? 'Strong Fit' : (numScore >= 60 ? 'Moderate Fit' : 'Low Fit'));
+      const fitCls = numScore >= 85 ? 'fit-strong' : (numScore >= 60 ? 'fit-moderate' : 'fit-low');
       const candName = c.name || c.candidate_name || c.Candidate || '—';
       const candEmail = c.email || c.candidate_email || '';
       const expYrs = Number(c.years_of_experience ?? c.experience_years_estimated ?? 0);
@@ -814,13 +846,18 @@ PyTorch, FastAPI, Kubernetes`;
     try {
       const report = await apiFetch(`/skill-gap-report/${encodeURIComponent(candidateId)}`);
       const details = report.details || {};
-      const matched = report['Matched Skills'] || [];
-      const missing = report['Missing Skills'] || [];
-      const recs = report['Recommendations'] || {};
+      const matched = report['Matched Skills'] || details.matched_skills || [];
+      const missing = report['Missing Skills'] || details.missing_skills || [];
+      const recs = report.learning_path || report['Learning Path'] || report['Recommendations'] || details.learning_path || {};
+      const recText = report.hiring_recommendation || details.hiring_recommendation || '';
       const cleanJson = {
         Candidate: report.Candidate,
         'Job Role': report['Job Role'],
         'Match Score': report['Match Score'],
+        hiring_recommendation: recText,
+        matched_skills: matched,
+        missing_skills: missing,
+        learning_path: recs,
         'Matched Skills': matched,
         'Missing Skills': missing,
         Recommendations: recs,
@@ -831,6 +868,7 @@ PyTorch, FastAPI, Kubernetes`;
           <div class="detail-info-item"><span>Job Role</span><strong>${escapeHtml(report['Job Role'] || '—')}</strong></div>
           <div class="detail-info-item"><span>Match Score</span><strong class="mono">${escapeHtml(String(report['Match Score'] ?? 0))}%</strong></div>
         </div>
+        ${recText ? `<p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary)"><strong>Hiring Recommendation:</strong> ${escapeHtml(recText)}</p>` : ''}
         <div style="margin-bottom:14px">
           <span class="score-pill mono">Skill ${escapeHtml(String(details.skill_score ?? '—'))}%</span>
           <span class="score-pill mono">Semantic ${escapeHtml(String(details.semantic_score ?? '—'))}%</span>
@@ -908,6 +946,40 @@ PyTorch, FastAPI, Kubernetes`;
     }
   });
 
+  function renderVoiceScreeningsTable(rows) {
+    cachedVoiceScreenings = Array.isArray(rows) ? rows : [];
+    const tbody = document.getElementById('voiceScreeningsTbody');
+    if (!tbody) return;
+    const showOrphaned = document.getElementById('hrToggleOrphanedVoice')?.checked !== false;
+    const list = showOrphaned ? cachedVoiceScreenings : cachedVoiceScreenings.filter(r => !r.is_orphaned);
+    if (!list.length) {
+      const hiddenCnt = cachedVoiceScreenings.length - list.length;
+      const msg = hiddenCnt > 0
+        ? `No active candidate voice screenings (${hiddenCnt} deleted-candidate record${hiddenCnt === 1 ? '' : 's'} hidden).`
+        : 'No voice screenings recorded yet.';
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">${escapeHtml(msg)}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.map(r => {
+      const matched = (r.matched_keywords || []).map(k => `<span class="skill-tag-match">&#x2713; ${escapeHtml(k)}</span>`).join('');
+      const orphanTag = r.is_orphaned
+        ? ` <span class="badge badge-muted" style="margin-left:6px;font-size:10.5px;padding:1px 6px">(deleted candidate)</span>`
+        : '';
+      return `
+        <tr>
+          <td><strong>${escapeHtml(r.candidate_name || 'Candidate')}</strong>${orphanTag}<div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email || '—')}</div></td>
+          <td>${escapeHtml(r.job_role || '—')}</td>
+          <td class="mono">${r.word_count}</td>
+          <td class="mono"><strong>${Number(r.voice_score || 0).toFixed(1)}%</strong></td>
+          <td class="mono">${Number(r.resume_score || 0).toFixed(1)}%</td>
+          <td class="mono" style="color:var(--primary);font-weight:700">${Number(r.final_score || 0).toFixed(1)}%</td>
+          <td><div class="chip-group" style="margin:0;gap:4px">${matched || '<span style="font-size:12px;color:var(--text-muted)">—</span>'}</div></td>
+          <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${formatDateTime(r.created_at)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
   // ── 5. CANDIDATE VOICE SCREENINGS (REVIEW-ONLY DASHBOARD) ───────────────────
   async function loadVoiceScreenings({ manualRefresh = false } = {}) {
     const tbody = document.getElementById('voiceScreeningsTbody');
@@ -919,26 +991,7 @@ PyTorch, FastAPI, Kubernetes`;
     }
     try {
       const data = await apiFetch(`/api/voice/screenings?t=${Date.now()}`, { cache: 'no-store' });
-      const rows = data.screenings || [];
-      if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">No voice screenings recorded yet.</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = rows.map(r => {
-        const matched = (r.matched_keywords || []).map(k => `<span class="skill-tag-match">&#x2713; ${escapeHtml(k)}</span>`).join('');
-        return `
-          <tr>
-            <td><strong>${escapeHtml(r.candidate_name || 'Candidate')}</strong><div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email || '—')}</div></td>
-            <td>${escapeHtml(r.job_role || '—')}</td>
-            <td class="mono">${r.word_count}</td>
-            <td class="mono"><strong>${Number(r.voice_score || 0).toFixed(1)}%</strong></td>
-            <td class="mono">${Number(r.resume_score || 0).toFixed(1)}%</td>
-            <td class="mono" style="color:var(--primary);font-weight:700">${Number(r.final_score || 0).toFixed(1)}%</td>
-            <td><div class="chip-group" style="margin:0;gap:4px">${matched || '<span style="font-size:12px;color:var(--text-muted)">—</span>'}</div></td>
-            <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${formatDateTime(r.created_at)}</td>
-          </tr>
-        `;
-      }).join('');
+      renderVoiceScreeningsTable(data.screenings || []);
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--danger)">Failed to load voice screenings.</td></tr>`;
     } finally {
@@ -950,6 +1003,9 @@ PyTorch, FastAPI, Kubernetes`;
   }
   document.getElementById('btn-refresh-voice-screenings')?.addEventListener('click', () => {
     loadVoiceScreenings({ manualRefresh: true });
+  });
+  document.getElementById('hrToggleOrphanedVoice')?.addEventListener('change', () => {
+    renderVoiceScreeningsTable(cachedVoiceScreenings);
   });
 
   // ── 7. PIPELINE, SKILL-GAP & ATS ANALYTICS ─────────────────────────────────

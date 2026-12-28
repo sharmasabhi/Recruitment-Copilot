@@ -1,5 +1,5 @@
 from urllib.parse import unquote
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.auth import require_candidate
 from app.db import get_db_connection
@@ -69,7 +69,7 @@ def _clean_opt(val: str | None) -> str | None:
 
 
 def recalculate_completion(cur, candidate_id: str, touch_updated_at: bool = True) -> int:
-    """Compute profile completion percentage strictly from saved DB fields."""
+    """Compute profile completion percentage strictly from saved DB fields and parsed resume status."""
     cur.execute(
         """
         SELECT full_name, phone, location, summary, linkedin_url, github_url, portfolio_url
@@ -83,11 +83,11 @@ def recalculate_completion(cur, candidate_id: str, touch_updated_at: bool = True
     if (prof.get("full_name") or "").strip():
         score += 10
     if (prof.get("phone") or "").strip():
-        score += 10
+        score += 5
     if (prof.get("location") or "").strip():
-        score += 10
+        score += 5
     if (prof.get("summary") or "").strip():
-        score += 15
+        score += 10
     if any((prof.get(k) or "").strip() for k in ("linkedin_url", "github_url", "portfolio_url")):
         score += 10
 
@@ -99,18 +99,29 @@ def recalculate_completion(cur, candidate_id: str, touch_updated_at: bool = True
     if (cur.fetchone() or {}).get("cnt", 0) > 0:
         score += 15
 
-    cur.execute(
-        """
-        SELECT
-          (SELECT COUNT(*) FROM public.experience WHERE candidate_id = %s::uuid) +
-          (SELECT COUNT(*) FROM public.projects WHERE candidate_id = %s::uuid) +
-          (SELECT COUNT(*) FROM public.certifications WHERE candidate_id = %s::uuid) AS cnt
-        """,
-        (candidate_id, candidate_id, candidate_id),
-    )
+    cur.execute("SELECT COUNT(*) AS cnt FROM public.experience WHERE candidate_id = %s::uuid", (candidate_id,))
     if (cur.fetchone() or {}).get("cnt", 0) > 0:
         score += 15
 
+    cur.execute(
+        """
+        SELECT
+          (SELECT COUNT(*) FROM public.projects WHERE candidate_id = %s::uuid) +
+          (SELECT COUNT(*) FROM public.certifications WHERE candidate_id = %s::uuid) AS cnt
+        """,
+        (candidate_id, candidate_id),
+    )
+    if (cur.fetchone() or {}).get("cnt", 0) > 0:
+        score += 5
+
+    cur.execute(
+        "SELECT 1 FROM public.resumes WHERE candidate_id = %s::uuid AND upload_status = 'parsed' LIMIT 1",
+        (candidate_id,),
+    )
+    if cur.fetchone():
+        score += 10
+
+    score = min(100, score)
     if touch_updated_at:
         cur.execute(
             "UPDATE public.profiles SET profile_completion = %s, updated_at = now() WHERE id = %s::uuid",
@@ -122,6 +133,215 @@ def recalculate_completion(cur, candidate_id: str, touch_updated_at: bool = True
             (score, candidate_id, score),
         )
     return score
+
+
+def sync_parsed_resume_to_profile(
+    cur,
+    candidate_id: str,
+    parsed: dict,
+    backfill_only: bool = False,
+) -> int:
+    """Persist structured fields extracted from a parsed resume into the candidate's DB tables."""
+    from app.parser.extract import enrich_structured_profile
+
+    pd = enrich_structured_profile(dict(parsed or {}))
+    contact = pd.get("contact") if isinstance(pd.get("contact"), dict) else {}
+    links = pd.get("links") if isinstance(pd.get("links"), dict) else {}
+    quals = pd.get("qualifications") if isinstance(pd.get("qualifications"), dict) else {}
+
+    cur.execute(
+        """
+        INSERT INTO public.profiles (id, full_name, email, role)
+        SELECT id, full_name, email, role
+        FROM public.users
+        WHERE id = %s::uuid
+        ON CONFLICT (id) DO NOTHING
+        """,
+        (candidate_id,),
+    )
+
+    phone_val = _clean_opt(pd.get("phone") or contact.get("phone"))
+    loc_val = _clean_opt(pd.get("location") or contact.get("location"))
+    li_val = _clean_opt(pd.get("linkedin_url") or links.get("linkedin"))
+    gh_val = _clean_opt(pd.get("github_url") or links.get("github"))
+    pf_val = _clean_opt(pd.get("portfolio_url") or links.get("portfolio") or links.get("website"))
+    sum_val = _clean_opt(pd.get("summary") or quals.get("summary"))
+
+    cur.execute(
+        """
+        UPDATE public.profiles
+        SET phone = COALESCE(NULLIF(phone, ''), %s),
+            location = COALESCE(NULLIF(location, ''), %s),
+            linkedin_url = COALESCE(NULLIF(linkedin_url, ''), %s),
+            github_url = COALESCE(NULLIF(github_url, ''), %s),
+            portfolio_url = COALESCE(NULLIF(portfolio_url, ''), %s),
+            summary = COALESCE(NULLIF(summary, ''), %s),
+            updated_at = now()
+        WHERE id = %s::uuid
+        """,
+        (
+            phone_val[:40] if phone_val else None,
+            loc_val[:120] if loc_val else None,
+            li_val[:300] if li_val else None,
+            gh_val[:300] if gh_val else None,
+            pf_val[:300] if pf_val else None,
+            sum_val[:4000] if sum_val else None,
+            candidate_id,
+        ),
+    )
+
+    # Skills
+    skills_list = [str(s).strip()[:80] for s in (pd.get("skills") or []) if str(s).strip()]
+    cur.execute("SELECT skill_name FROM public.skills WHERE candidate_id = %s::uuid", (candidate_id,))
+    existing_skills = {str(r["skill_name"]).strip().lower() for r in cur.fetchall() if r.get("skill_name")}
+    if skills_list and (not backfill_only or not existing_skills):
+        for sk in skills_list:
+            if sk.lower() not in existing_skills:
+                cur.execute(
+                    """
+                    INSERT INTO public.skills (candidate_id, skill_name, skill_type)
+                    VALUES (%s::uuid, %s, 'technical')
+                    ON CONFLICT (candidate_id, skill_name) DO NOTHING
+                    """,
+                    (candidate_id, sk),
+                )
+                existing_skills.add(sk.lower())
+
+    # Education
+    edu_list = list(pd.get("education_items") or pd.get("education") or [])
+    cur.execute("SELECT degree, institution FROM public.education WHERE candidate_id = %s::uuid", (candidate_id,))
+    existing_edu = {
+        (str(r.get("degree") or "").strip().lower(), str(r.get("institution") or "").strip().lower())
+        for r in cur.fetchall()
+    }
+    if edu_list and (not backfill_only or not existing_edu):
+        for edu in edu_list:
+            if not isinstance(edu, dict):
+                continue
+            deg = str(edu.get("degree") or "").strip()[:150]
+            inst = str(edu.get("institution") or "").strip()[:200]
+            if not deg and not inst:
+                continue
+            key = (deg.lower(), inst.lower())
+            if key not in existing_edu:
+                grad_yr = edu.get("graduation_year")
+                try:
+                    grad_yr = int(grad_yr) if grad_yr is not None else None
+                except (TypeError, ValueError):
+                    grad_yr = None
+                cur.execute(
+                    """
+                    INSERT INTO public.education (candidate_id, degree, institution, field_of_study, graduation_year, grade)
+                    VALUES (%s::uuid, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        candidate_id,
+                        deg,
+                        inst,
+                        _clean_opt(edu.get("field_of_study"))[:150] if edu.get("field_of_study") else None,
+                        grad_yr if grad_yr and 1950 <= grad_yr <= 2050 else None,
+                        _clean_opt(edu.get("grade"))[:50] if edu.get("grade") else None,
+                    ),
+                )
+                existing_edu.add(key)
+
+    # Experience
+    exp_list = list(pd.get("experience_items") or pd.get("experience") or [])
+    cur.execute("SELECT job_title, company FROM public.experience WHERE candidate_id = %s::uuid", (candidate_id,))
+    existing_exp = {
+        (str(r.get("job_title") or "").strip().lower(), str(r.get("company") or "").strip().lower())
+        for r in cur.fetchall()
+    }
+    if exp_list and (not backfill_only or not existing_exp):
+        for exp in exp_list:
+            if not isinstance(exp, dict):
+                continue
+            title = str(exp.get("job_title") or "").strip()[:150]
+            comp = str(exp.get("company") or "").strip()[:150]
+            desc = _clean_opt(exp.get("description"))
+            if not title and not comp and not desc:
+                continue
+            key = (title.lower(), comp.lower())
+            if key not in existing_exp:
+                cur.execute(
+                    """
+                    INSERT INTO public.experience (candidate_id, job_title, company, start_date, end_date, description)
+                    VALUES (%s::uuid, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        candidate_id,
+                        title,
+                        comp,
+                        _clean_opt(exp.get("start_date"))[:50] if exp.get("start_date") else None,
+                        _clean_opt(exp.get("end_date"))[:50] if exp.get("end_date") else None,
+                        desc[:4000] if desc else None,
+                    ),
+                )
+                existing_exp.add(key)
+
+    # Projects
+    proj_list = list(pd.get("projects_items") or pd.get("projects") or [])
+    cur.execute("SELECT project_name FROM public.projects WHERE candidate_id = %s::uuid", (candidate_id,))
+    existing_proj = {str(r.get("project_name") or "").strip().lower() for r in cur.fetchall()}
+    if proj_list and (not backfill_only or not existing_proj):
+        for pr in proj_list:
+            if not isinstance(pr, dict):
+                continue
+            pname = str(pr.get("project_name") or "").strip()[:150]
+            pdesc = _clean_opt(pr.get("description"))
+            if not pname and not pdesc:
+                continue
+            key = pname.lower()
+            if key not in existing_proj:
+                tech = _clean_opt(pr.get("technologies"))
+                purl = _clean_opt(pr.get("project_url"))
+                cur.execute(
+                    """
+                    INSERT INTO public.projects (candidate_id, project_name, description, technologies, project_url)
+                    VALUES (%s::uuid, %s, %s, %s, %s)
+                    """,
+                    (
+                        candidate_id,
+                        pname or "Project",
+                        pdesc[:4000] if pdesc else None,
+                        tech[:400] if tech else None,
+                        purl[:300] if purl else None,
+                    ),
+                )
+                existing_proj.add(key)
+
+    # Certifications
+    cert_list = list(pd.get("certifications_items") or quals.get("certifications") or pd.get("certifications") or [])
+    cur.execute("SELECT certification_name FROM public.certifications WHERE candidate_id = %s::uuid", (candidate_id,))
+    existing_certs = {str(r.get("certification_name") or "").strip().lower() for r in cur.fetchall()}
+    if cert_list and (not backfill_only or not existing_certs):
+        for cert in cert_list:
+            if not isinstance(cert, dict):
+                continue
+            cname = str(cert.get("certification_name") or "").strip()[:200]
+            if not cname:
+                continue
+            key = cname.lower()
+            if key not in existing_certs:
+                org = _clean_opt(cert.get("issuing_organization"))
+                idate = _clean_opt(cert.get("issue_date"))
+                curl = _clean_opt(cert.get("credential_url"))
+                cur.execute(
+                    """
+                    INSERT INTO public.certifications (candidate_id, certification_name, issuing_organization, issue_date, credential_url)
+                    VALUES (%s::uuid, %s, %s, %s, %s)
+                    """,
+                    (
+                        candidate_id,
+                        cname,
+                        org[:150] if org else None,
+                        idate[:50] if idate else None,
+                        curl[:300] if curl else None,
+                    ),
+                )
+                existing_certs.add(key)
+
+    return recalculate_completion(cur, candidate_id)
 
 
 def _fetch_full_profile(cur, candidate_id: str) -> dict:
@@ -172,6 +392,10 @@ def _fetch_full_profile(cur, candidate_id: str) -> dict:
         (candidate_id,),
     )
     latest_resume = cur.fetchone()
+    if latest_resume and isinstance(latest_resume.get("parsed_data"), dict):
+        from app.parser.extract import enrich_structured_profile
+
+        latest_resume["parsed_data"] = enrich_structured_profile(latest_resume["parsed_data"])
     return {
         "profile": profile,
         "skills": skills,
@@ -188,6 +412,25 @@ def get_dashboard(candidate: dict = Depends(require_candidate)):
     cid = candidate["id"]
     with get_db_connection() as conn:
         with conn.cursor() as cur:
+            data = _fetch_full_profile(cur, cid)
+            latest_res = data.get("latest_resume") or {}
+            parsed_payload = latest_res.get("parsed_data") if isinstance(latest_res.get("parsed_data"), dict) else None
+            if latest_res.get("upload_status") == "parsed" and parsed_payload:
+                prof_row = data.get("profile") or {}
+                missing_scalars = any(
+                    not (prof_row.get(k) or "").strip()
+                    for k in ("phone", "location", "summary", "linkedin_url", "github_url", "portfolio_url")
+                )
+                missing_sections = (
+                    not data["skills"]
+                    or not data["education"]
+                    or not data["experience"]
+                    or not data["projects"]
+                    or not data["certifications"]
+                )
+                if missing_scalars or missing_sections:
+                    sync_parsed_resume_to_profile(cur, cid, parsed_payload, backfill_only=True)
+                    data = _fetch_full_profile(cur, cid)
             recalculate_completion(cur, cid, touch_updated_at=False)
             conn.commit()
             data = _fetch_full_profile(cur, cid)
@@ -985,4 +1228,273 @@ def delete_candidate_application(
         "deleted_role": target_role,
         "deleted_counts": deleted_counts,
         "message": f"Removed your application for {target_role}.",
+    }
+
+
+_ROLE_SKILL_FALLBACKS: dict[str, list[str]] = {
+    "frontend developer": ["JavaScript", "TypeScript", "React", "HTML", "CSS", "REST API", "Git", "Testing"],
+    "html developer": ["HTML", "CSS", "JavaScript", "Accessibility", "Responsive Design", "Git", "Testing"],
+    "domain architect": ["System Design", "Microservices", "Cloud Architecture", "AWS", "PostgreSQL", "Security", "API Design", "Docker"],
+    "backend developer": ["Python", "FastAPI", "PostgreSQL", "Docker", "REST API", "Redis", "Git", "Testing"],
+    "cloud engineer": ["AWS", "Docker", "Kubernetes", "CI/CD", "Terraform", "Linux", "Monitoring"],
+    "ai engineer": ["Python", "Transformers", "LangChain", "FastAPI", "NLP", "PyTorch", "Docker", "Vector Search"],
+    "devops engineer": ["Docker", "Kubernetes", "CI/CD", "AWS", "Terraform", "Linux", "Monitoring"],
+    "business analyst": ["SQL", "Excel", "Data Visualization", "Requirements Gathering", "KPI Analysis", "Stakeholder Management"],
+}
+
+
+def _resolve_role_job_spec(role_name: str) -> dict:
+    clean = (role_name or "").strip() or "Data Scientist"
+    low = clean.lower()
+    for preset in _BENCHMARK_ROLES:
+        if preset["job_role"].lower() == low:
+            return preset
+
+    skills = _ROLE_SKILL_FALLBACKS.get(low)
+    if not skills:
+        if "frontend" in low or "ui" in low or "react" in low:
+            skills = _ROLE_SKILL_FALLBACKS["frontend developer"]
+        elif "html" in low or "web" in low:
+            skills = _ROLE_SKILL_FALLBACKS["html developer"]
+        elif "architect" in low:
+            skills = _ROLE_SKILL_FALLBACKS["domain architect"]
+        elif "data" in low or "ml" in low:
+            skills = _BENCHMARK_ROLES[0]["required_skills"]
+        elif "cloud" in low or "devops" in low:
+            skills = _ROLE_SKILL_FALLBACKS["cloud engineer"]
+        else:
+            skills = ["Python", "SQL", "System Design", "API Design", "Docker", "Testing", "CI/CD"]
+
+    return {
+        "job_role": clean,
+        "required_skills": list(skills),
+        "preferred_skills": ["System Design", "SQL Indexing", "CI/CD"],
+        "min_experience_years": 2,
+        "education_requirements": ["Bachelor's"],
+        "raw_text": f"{clean} role requiring {', '.join(skills)}.",
+    }
+
+
+def _anonymous_slot_label(idx: int) -> str:
+    """Convert 0-based index into Candidate A..Z or Candidate A1.. labels with zero PII."""
+    if idx < 26:
+        return f"Candidate {chr(65 + idx)}"
+    return f"Candidate {chr(65 + (idx // 26) - 1)}{idx % 26 + 1}"
+
+
+@router.get("/benchmarks")
+def get_candidate_benchmarks(
+    role: str = Query(default="", max_length=120),
+    candidate: dict = Depends(require_candidate),
+):
+    """
+    Return strictly anonymized peer benchmark metrics & prep topics for the requested job role.
+    Never exposes names, emails, user IDs, or resume links of other applicants.
+    """
+    from app.candidate_data import fetch_all_hydrated_candidates, fetch_hydrated_candidate_detail
+    from app.m4_store import ensure_milestone4_tables
+    from interview.db_store import ensure_milestone3_tables
+    from matching.evaluate import evaluate_candidate
+
+    ensure_milestone3_tables()
+    ensure_milestone4_tables()
+
+    cid = str(candidate["id"])
+    cemail = (candidate.get("email") or "").strip().lower()
+    target_role = (role or "").strip()
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            if not target_role:
+                cur.execute(
+                    """
+                    SELECT job_role FROM public.interview_reports
+                    WHERE candidate_id = %s::uuid OR (COALESCE(%s, '') <> '' AND LOWER(candidate_email) = %s)
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    (cid, cemail, cemail),
+                )
+                first_rep = cur.fetchone()
+                if first_rep and first_rep.get("job_role"):
+                    target_role = str(first_rep["job_role"]).strip()
+                else:
+                    target_role = "Data Scientist"
+
+            role_key = target_role.lower()
+
+            cur.execute(
+                """
+                SELECT candidate_id::text AS candidate_id, LOWER(COALESCE(candidate_email, '')) AS email,
+                       overall_score::float AS score, missing_concepts, created_at
+                FROM public.interview_reports
+                WHERE LOWER(COALESCE(job_role, '')) = %s
+                ORDER BY created_at DESC
+                """,
+                (role_key,),
+            )
+            role_reports = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT candidate_id::text AS candidate_id, LOWER(COALESCE(candidate_email, '')) AS email,
+                       COALESCE(final_score, voice_score)::float AS score, missing_keywords, created_at
+                FROM public.voice_screenings
+                WHERE LOWER(COALESCE(job_role, '')) = %s
+                ORDER BY created_at DESC
+                """,
+                (role_key,),
+            )
+            role_voice = cur.fetchall()
+
+    # Build internal-only anonymized applicant score map (internal key is never returned)
+    applicant_scores: dict[str, dict] = {}
+    my_key = f"me:{cid}"
+    my_missing_topics: list[str] = []
+    seen_missing_lower: set[str] = set()
+
+    def _add_missing_topic(raw_topic: str) -> None:
+        clean_t = str(raw_topic or "").strip()
+        if clean_t and clean_t.lower() not in seen_missing_lower:
+            seen_missing_lower.add(clean_t.lower())
+            my_missing_topics.append(clean_t)
+
+    def _is_me(row_cid: str | None, row_email: str | None) -> bool:
+        return (row_cid and str(row_cid) == cid) or (cemail and row_email and row_email.lower() == cemail)
+
+    for rep in role_reports:
+        is_self = _is_me(rep.get("candidate_id"), rep.get("email"))
+        bucket = my_key if is_self else f"peer:{rep.get('candidate_id') or rep.get('email') or len(applicant_scores)}"
+        if bucket not in applicant_scores:
+            applicant_scores[bucket] = {
+                "is_me": is_self,
+                "score": round(max(0.0, min(100.0, float(rep.get("score") or 0.0))), 1),
+                "source": "Interview Score",
+            }
+        if is_self:
+            for mc in (rep.get("missing_concepts") or []):
+                _add_missing_topic(mc)
+
+    for vr in role_voice:
+        is_self = _is_me(vr.get("candidate_id"), vr.get("email"))
+        bucket = my_key if is_self else f"peer:{vr.get('candidate_id') or vr.get('email') or len(applicant_scores)}"
+        if bucket not in applicant_scores:
+            applicant_scores[bucket] = {
+                "is_me": is_self,
+                "score": round(max(0.0, min(100.0, float(vr.get("score") or 0.0))), 1),
+                "source": "Voice Screening Score",
+            }
+        if is_self:
+            for mk in (vr.get("missing_keywords") or []):
+                _add_missing_topic(mk)
+
+    job_spec = _resolve_role_job_spec(target_role)
+    my_profile = fetch_hydrated_candidate_detail(cid)
+    all_candidates = fetch_all_hydrated_candidates()
+
+    # Evaluate candidate's own profile against job spec for skill gaps & fallback score
+    my_eval = None
+    my_skills_lower: set[str] = set()
+    if my_profile:
+        p = my_profile["profile"]
+        my_skills_list = [s["skill_name"] for s in my_profile["skills"]]
+        my_skills_lower = {sk.lower() for sk in my_skills_list}
+        my_eval = evaluate_candidate(
+            {
+                "id": p["id"],
+                "full_name": p["full_name"],
+                "email": p["email"],
+                "summary": p.get("summary"),
+                "skills": my_skills_list,
+                "education": my_profile["education"],
+                "experience": my_profile["experience"],
+                "projects": my_profile["projects"],
+                "certifications": my_profile["certifications"],
+                "resume_text": my_profile.get("resume_text") or "",
+                "experience_years": my_profile.get("experience_years"),
+            },
+            job_spec,
+        )
+        for ms in (my_eval.get("Missing Skills") or []):
+            _add_missing_topic(ms)
+
+    if my_key not in applicant_scores:
+        fallback_my_score = float((my_eval or {}).get("matching_score") or 0.0)
+        applicant_scores[my_key] = {
+            "is_me": True,
+            "score": round(fallback_my_score, 1),
+            "source": "Resume Match Score",
+        }
+
+    # Ensure meaningful peer cohort using anonymized profile evaluations if fewer than 3 peers exist for this role
+    top_peer_skills: list[str] = []
+    if all_candidates:
+        for cand_row in all_candidates:
+            cand_id = str(cand_row.get("id") or "")
+            cand_em = str(cand_row.get("email") or "").strip().lower()
+            if _is_me(cand_id, cand_em):
+                continue
+            ev = evaluate_candidate(cand_row, job_spec)
+            sc = round(float(ev.get("matching_score") or 0.0), 1)
+            if len(applicant_scores) < 6:
+                bucket = f"peer:{cand_id}"
+                if bucket not in applicant_scores:
+                    applicant_scores[bucket] = {
+                        "is_me": False,
+                        "score": sc,
+                        "source": "Benchmark Cohort",
+                    }
+            if sc >= 65.0:
+                for sk in (cand_row.get("skills") or []):
+                    if str(sk).strip().lower() not in my_skills_lower:
+                        top_peer_skills.append(str(sk).strip())
+
+    for p_sk in top_peer_skills:
+        if len(my_missing_topics) >= 5:
+            break
+        _add_missing_topic(p_sk)
+
+    if not my_missing_topics:
+        for extra in ["System Design", "SQL Indexing", "CI/CD Pipelines"]:
+            if len(my_missing_topics) >= 3:
+                break
+            _add_missing_topic(extra)
+
+    cohort = sorted(
+        applicant_scores.values(),
+        key=lambda item: (item["score"], 1 if item["is_me"] else 0),
+        reverse=True,
+    )
+    total_applicants = len(cohort)
+    my_score = applicant_scores[my_key]["score"]
+    avg_score = round(sum(x["score"] for x in cohort) / total_applicants, 1) if total_applicants else 0.0
+    top_score = round(max(x["score"] for x in cohort), 1) if cohort else 0.0
+    my_rank = next((i + 1 for i, item in enumerate(cohort) if item["is_me"]), 1)
+    percentile = max(1, min(100, round((my_rank / max(total_applicants, 1)) * 100)))
+
+    anonymous_scores: list[str] = []
+    anonymous_breakdown: list[dict] = []
+    for idx, item in enumerate(cohort):
+        label = "You" if item["is_me"] else _anonymous_slot_label(idx)
+        score_val = round(float(item["score"]), 1)
+        anonymous_scores.append(f"{label}: {score_val:.1f}%")
+        anonymous_breakdown.append({
+            "label": label,
+            "score": score_val,
+            "is_you": bool(item["is_me"]),
+        })
+
+    return {
+        "role": target_role,
+        "total_applicants": total_applicants,
+        "my_score": my_score,
+        "avg_score": avg_score,
+        "top_score": top_score,
+        "my_rank": my_rank,
+        "percentile": percentile,
+        "percentile_label": f"Top {percentile}%",
+        "score_source": applicant_scores[my_key]["source"],
+        "top_missing_topics": my_missing_topics[:5],
+        "anonymous_scores": anonymous_scores,
+        "anonymous_breakdown": anonymous_breakdown,
     }

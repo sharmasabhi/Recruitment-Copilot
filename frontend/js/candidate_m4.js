@@ -399,7 +399,7 @@
 
   document.getElementById('candVoiceStartBtn')?.addEventListener('click', async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setVoiceMsg('Microphone recording is unavailable in this browser. Please upload a .wav or .webm audio file.', true);
+      setVoiceMsg('Microphone recording is unavailable in this browser. Please upload a .mp3, .wav, or .webm audio file.', true);
       return;
     }
     try {
@@ -476,6 +476,14 @@
   document.getElementById('candVoiceFileInput')?.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const lower = (file.name || '').toLowerCase();
+    const validExt = ['.mp3', '.wav', '.webm', '.m4a', '.ogg', '.flac'].some(ext => lower.endsWith(ext));
+    const validMime = (file.type || '').toLowerCase().startsWith('audio/');
+    if (!validExt && !validMime) {
+      e.target.value = '';
+      setVoiceMsg('Unsupported audio format. Please upload an .mp3, .wav, .webm, .m4a, .ogg, or .flac file.', true);
+      return;
+    }
     transcriptAutoCaptured = false;
     voiceBlob = file;
     voiceFilename = file.name;

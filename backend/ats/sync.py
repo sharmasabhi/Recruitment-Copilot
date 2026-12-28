@@ -583,11 +583,15 @@ def fetch_ats_logs(limit: int = 50, provider: str | None = None) -> list[dict[st
             if norm_prov != "ALL":
                 cur.execute(
                     """
-                    SELECT id::text AS id, provider, action, candidate_name, candidate_email,
-                           status_pushed, result, mode, details, created_at
-                    FROM public.ats_sync_logs
-                    WHERE LOWER(provider) = %s
-                    ORDER BY created_at DESC
+                    SELECT l.id::text AS id, l.provider, l.action, l.candidate_name, l.candidate_email,
+                           l.status_pushed, l.result, l.mode, l.details, l.created_at,
+                           NOT EXISTS (
+                               SELECT 1 FROM public.users u
+                               WHERE COALESCE(l.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(l.candidate_email)
+                           ) AS is_orphaned
+                    FROM public.ats_sync_logs l
+                    WHERE LOWER(l.provider) = %s
+                    ORDER BY l.created_at DESC
                     LIMIT %s
                     """,
                     (norm_prov.lower(), safe_limit),
@@ -595,10 +599,14 @@ def fetch_ats_logs(limit: int = 50, provider: str | None = None) -> list[dict[st
             else:
                 cur.execute(
                     """
-                    SELECT id::text AS id, provider, action, candidate_name, candidate_email,
-                           status_pushed, result, mode, details, created_at
-                    FROM public.ats_sync_logs
-                    ORDER BY created_at DESC
+                    SELECT l.id::text AS id, l.provider, l.action, l.candidate_name, l.candidate_email,
+                           l.status_pushed, l.result, l.mode, l.details, l.created_at,
+                           NOT EXISTS (
+                               SELECT 1 FROM public.users u
+                               WHERE COALESCE(l.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(l.candidate_email)
+                           ) AS is_orphaned
+                    FROM public.ats_sync_logs l
+                    ORDER BY l.created_at DESC
                     LIMIT %s
                     """,
                     (safe_limit,),
@@ -750,3 +758,15 @@ def fetch_synced_candidates(provider: str | None = None, limit: int = 100) -> li
         if len(out) >= safe_limit:
             break
     return out
+
+
+def export_ats_status_report(provider: str | None = None, limit: int = 100) -> dict[str, Any]:
+    """Build a structured JSON status export across ATS connectors, synced candidates, and audit logs."""
+    active_filter = normalize_ats_provider(provider)
+    return {
+        "status": "ok",
+        "active_filter": active_filter,
+        "providers": list_ats_providers(),
+        "synced_candidates": fetch_synced_candidates(provider=active_filter, limit=limit),
+        "logs": fetch_ats_logs(limit=limit, provider=active_filter),
+    }

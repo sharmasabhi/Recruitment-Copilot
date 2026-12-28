@@ -10,6 +10,61 @@ import psycopg.errors
 from app.db import get_db_connection
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL_DOMAIN_TYPOS: dict[str, str] = {
+    # Gmail typos
+    "gmail.co": "gmail.com",
+    "gmmail.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gamil.com": "gmail.com",
+    "gmail.con": "gmail.com",
+    "gmail.cm": "gmail.com",
+    "gmail.om": "gmail.com",
+    "gmail.ocm": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmaill.com": "gmail.com",
+    "gimail.com": "gmail.com",
+    "gmai.com": "gmail.com",
+    # Yahoo typos
+    "yaho.com": "yahoo.com",
+    "yahoo.co": "yahoo.com",
+    "yahoo.con": "yahoo.com",
+    "yahoo.cm": "yahoo.com",
+    "yhoo.com": "yahoo.com",
+    "yahho.com": "yahoo.com",
+    # Outlook / Hotmail typos
+    "outlok.com": "outlook.com",
+    "outlook.co": "outlook.com",
+    "outlook.con": "outlook.com",
+    "outlook.cm": "outlook.com",
+    "outllok.com": "outlook.com",
+    "hotmial.com": "hotmail.com",
+    "hotmail.co": "hotmail.com",
+    "hotmail.con": "hotmail.com",
+    "hotmail.cm": "hotmail.com",
+    "homtail.com": "hotmail.com",
+    # iCloud / Proton typos
+    "iclod.com": "icloud.com",
+    "icloud.co": "icloud.com",
+    "icloud.con": "icloud.com",
+    "protonmal.com": "protonmail.com",
+    "protonmail.co": "protonmail.com",
+    "protonmail.con": "protonmail.com",
+}
+
+
+def validate_registration_email(email: str) -> str:
+    """Trim/lowercase candidate email, check syntax, and block common provider domain typos."""
+    clean_email = (email or "").strip().lower()
+    if not EMAIL_REGEX.match(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    local, _, domain = clean_email.partition("@")
+    suggested_domain = EMAIL_DOMAIN_TYPOS.get(domain)
+    if suggested_domain:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Did you mean {local}@{suggested_domain}? Please fix the email domain.",
+        )
+    return clean_email
 _FALLBACK_SECRET = secrets.token_hex(32)
 _REVOKED_JTIS: set[str] = set()
 
@@ -110,12 +165,9 @@ def get_user_by_id(user_id: str) -> dict | None:
 
 def create_candidate_user(full_name: str, email: str, password: str) -> dict:
     clean_name = full_name.strip()
-    clean_email = email.strip().lower()
-
     if len(clean_name) < 2:
         raise HTTPException(status_code=400, detail="Full name must be at least 2 characters.")
-    if not EMAIL_REGEX.match(clean_email):
-        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    clean_email = validate_registration_email(email)
     if len(password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
 

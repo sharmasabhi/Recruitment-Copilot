@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Candidate Portal · Recruitment Copilot</title>
-  <link rel="stylesheet" href="css/style.css?v=12">
+  <link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
   <div class="app-layout" id="candidateApp" hidden>
@@ -19,7 +19,6 @@
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section-label">RECRUITMENT CANDIDATE</div>
         <button type="button" class="nav-item active" data-page="dashboard">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="nav-label">Dashboard</span>
@@ -91,13 +90,9 @@
           <div class="hero-banner">
             <div>
               <h2 id="welcomeHeading">Welcome back</h2>
-              <p>Track your profile readiness, review parsed resume highlights, and close skill gaps for your target role.</p>
               <div class="hero-meta">
                 <span class="hero-role-pill" id="heroTargetRoleBadge">Target Role: Analyzing…</span>
               </div>
-            </div>
-            <div class="form-actions" style="margin-top:0">
-              <button type="button" data-nav="resume">Upload Resume</button>
             </div>
           </div>
 
@@ -123,7 +118,6 @@
                 <div class="metric-value" id="dashResumeStatus" style="font-size:17px;margin-top:4px">No resume uploaded</div>
                 <div class="metric-sub" id="dashResumeMeta">Upload a PDF or DOCX resume to build your profile.</div>
               </div>
-              <button type="button" class="btn-secondary btn-sm" data-nav="resume">Upload Resume</button>
             </div>
 
             <div class="metric-card">
@@ -154,9 +148,6 @@
             </div>
           </div>
 
-          <!-- Clean Extracted Resume Highlights (only populated sections rendered) -->
-          <div id="dashExtractedSections"></div>
-
           <div class="card">
             <div class="card-head">
               <h3>Recent Activity</h3>
@@ -165,168 +156,40 @@
           </div>
         </section>
 
-        <!-- Two-Column Resume Upload & Processing Page -->
+        <!-- Resume Upload Page -->
         <section class="page-section" id="view-resume" hidden>
-          <div class="page-head">
+          <div class="hero-banner">
             <div>
-              <h2>Resume Upload &amp; Profile Extraction</h2>
-              <p>Upload your resume, review extracted fields, edit any details, and save them to your profile.</p>
+              <h2>Resume Parser &amp; Profile</h2>
+              <p>Drop your resume in PDF or DOCX to refresh your extracted skills and background.</p>
+            </div>
+            <div class="form-actions" style="margin-top:0;flex-shrink:0">
+              <button type="button" id="resumeHeroUploadBtn" style="white-space:nowrap">Resume Upload &amp; Profile Extraction</button>
+              <input id="resumeHeroFileInput" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
             </div>
           </div>
 
-          <div class="resume-grid">
-            <!-- LEFT COLUMN: Resume Upload & Processing -->
-            <div class="sticky-panel">
-              <div class="card">
-                <div class="card-head">
-                  <h3>Upload &amp; Process Resume</h3>
-                  <span class="badge badge-muted" id="processBadge">Ready</span>
-                </div>
-                <p style="font-size:13px">Supported formats: PDF or DOCX · Maximum 10 MB</p>
+          <p id="resumeHeroStatus" class="msg" role="status" style="margin:0 0 12px"></p>
 
-                <label class="drop-zone" id="resumeDropZone" for="resumeFile">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                  <strong>Drag &amp; drop PDF or DOCX here</strong>
-                  <span>or click to browse files from your device</span>
-                </label>
-                <input id="resumeFile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          <div class="card" id="resumeHeroResultCard" hidden>
+            <div class="card-head">
+              <div>
+                <h3 id="resumeHeroResultTitle">Latest Uploaded Resume</h3>
+                <span style="font-size:13px;color:var(--text-muted)" id="resumeHeroResultMeta"></span>
+              </div>
+              <span class="badge badge-ok">Parsed</span>
+            </div>
+            <div class="chip-group" id="resumeHeroSkillsWrap"></div>
+          </div>
 
-                <div class="file-chip" id="selectedFileChip" hidden>
-                  <div class="file-chip-meta">
-                    <span class="badge badge-admin" id="selectedFileType">PDF</span>
-                    <strong id="selectedFileName">resume.pdf</strong>
-                    <span id="selectedFileSize" style="color:#64748b"></span>
-                  </div>
-                  <button type="button" class="btn-secondary btn-sm" id="replaceFileBtn">Replace</button>
-                </div>
-
-                <div class="form-actions" style="margin-top:0">
-                  <button type="button" id="parseBtn" style="width:100%">Upload &amp; Parse Resume</button>
-                </div>
-
-                <div class="progress-track" id="parseProgressWrap" hidden>
-                  <div class="progress-fill" id="parseProgressBar" style="width:0%"></div>
-                </div>
-
-                <div class="status-stepper" id="statusStepper">
-                  <div class="step-pill" id="stepUploaded">Uploaded</div>
-                  <div class="step-pill" id="stepProcessing">Processing</div>
-                  <div class="step-pill" id="stepResult">Parsed Successfully</div>
-                </div>
-
-                <p id="resumeStatus" class="msg" role="status"></p>
+          <div class="card" id="resumeExtractedProfileCard" hidden>
+            <div class="card-head">
+              <div>
+                <h3>Extracted Resume Profile</h3>
+                <span style="font-size:13px;color:var(--text-muted)">Identity, links, qualifications, education, experience, and projects parsed from your latest resume</span>
               </div>
             </div>
-
-            <!-- RIGHT COLUMN: Candidate Information & Profile Extraction -->
-            <div>
-              <div class="card" id="resumeEmptyState">
-                <div class="empty-state">
-                  <div class="empty-icon">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                  </div>
-                  <h3>Extracted profile details will appear here</h3>
-                  <p>Upload a PDF or DOCX resume on the left to extract your basic information, skills, education, work experience, projects, and certifications.</p>
-                </div>
-              </div>
-
-              <div id="parsedReviewContainer" hidden>
-                <!-- Parsing Summary Card -->
-                <div class="card">
-                  <div class="card-head">
-                    <div>
-                      <h3>Parsing Summary</h3>
-                      <p style="margin:2px 0 0;font-size:13px" id="extractionStatusLine">Extraction Status: Completed</p>
-                    </div>
-                    <button type="button" id="applyParsedBtn">Save Profile</button>
-                  </div>
-                  <p id="applyParsedStatus" class="msg" role="status"></p>
-
-                  <div style="margin-top:12px">
-                    <strong style="font-size:13px;color:#334155">Fields Extracted</strong>
-                    <div class="summary-chip-group" id="fieldsExtractedWrap"></div>
-                  </div>
-                  <div style="margin-top:12px">
-                    <strong style="font-size:13px;color:#334155">Fields Missing</strong>
-                    <div class="summary-chip-group" id="fieldsMissingWrap"></div>
-                  </div>
-                </div>
-
-                <!-- Basic Information -->
-                <div class="card">
-                  <div class="card-head"><h3>Basic Information</h3></div>
-                  <div class="form-grid">
-                    <div class="field"><label for="revFullName">Full Name</label><input id="revFullName" type="text"></div>
-                    <div class="field"><label for="revEmail">Email</label><input id="revEmail" type="email"></div>
-                    <div class="field"><label for="revPhone">Phone</label><input id="revPhone" type="text"></div>
-                    <div class="field"><label for="revLocation">Location</label><input id="revLocation" type="text"></div>
-                    <div class="field"><label for="revLinkedin">LinkedIn URL</label><input id="revLinkedin" type="url"></div>
-                    <div class="field"><label for="revGithub">GitHub URL</label><input id="revGithub" type="url"></div>
-                    <div class="field span-2"><label for="revPortfolio">Portfolio URL</label><input id="revPortfolio" type="url"></div>
-                  </div>
-                </div>
-
-                <!-- Professional Summary -->
-                <div class="card">
-                  <div class="card-head"><h3>Professional Summary</h3></div>
-                  <div class="field" style="margin-bottom:0">
-                    <label for="revSummary">Summary</label>
-                    <textarea id="revSummary" placeholder="Extracted professional summary..."></textarea>
-                  </div>
-                </div>
-
-                <!-- Skills -->
-                <div class="card">
-                  <div class="card-head"><h3>Skills</h3></div>
-                  <div class="skills-wrap" id="revSkillsWrap"></div>
-                  <div class="inline-add">
-                    <input id="revSkillInput" type="text" placeholder="Add a skill">
-                    <button type="button" class="btn-secondary" id="revAddSkillBtn">Add</button>
-                  </div>
-                </div>
-
-                <!-- Education -->
-                <div class="card">
-                  <div class="card-head">
-                    <h3>Education</h3>
-                    <button type="button" class="btn-secondary btn-sm" id="revAddEduBtn">+ Add Education</button>
-                  </div>
-                  <div class="entries-list" id="revEduList"></div>
-                </div>
-
-                <!-- Work Experience -->
-                <div class="card">
-                  <div class="card-head">
-                    <h3>Work Experience</h3>
-                    <button type="button" class="btn-secondary btn-sm" id="revAddExpBtn">+ Add Experience</button>
-                  </div>
-                  <div class="entries-list" id="revExpList"></div>
-                </div>
-
-                <!-- Projects -->
-                <div class="card">
-                  <div class="card-head">
-                    <h3>Projects</h3>
-                    <button type="button" class="btn-secondary btn-sm" id="revAddProjBtn">+ Add Project</button>
-                  </div>
-                  <div class="entries-list" id="revProjList"></div>
-                </div>
-
-                <!-- Certifications -->
-                <div class="card">
-                  <div class="card-head">
-                    <h3>Certifications</h3>
-                    <button type="button" class="btn-secondary btn-sm" id="revAddCertBtn">+ Add Certification</button>
-                  </div>
-                  <div class="entries-list" id="revCertList"></div>
-                </div>
-
-                <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-                  <span style="font-size:14px;color:#475569">Ready to persist your reviewed details?</span>
-                  <button type="button" id="applyParsedBottomBtn">Save Profile</button>
-                </div>
-              </div>
-            </div>
+            <div id="resumeExtractedProfileBody"></div>
           </div>
         </section>
 
@@ -360,6 +223,58 @@
               </table>
             </div>
           </div>
+
+          <div class="card" id="candBenchmarkCard">
+            <div class="card-head" style="margin-bottom:14px;gap:12px;flex-wrap:wrap">
+              <div>
+                <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">Role Benchmark &amp; Topics to Prepare</h3>
+                <span style="font-size:13px;color:#64748B">Anonymized comparison against applicants for the same role — no personal details shared</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <label for="candBenchmarkRoleSelect" style="font-size:12.5px;font-weight:600;color:#475569">Role:</label>
+                <select id="candBenchmarkRoleSelect" style="padding:7px 12px;border:1px solid #CBD5E1;border-radius:8px;font-size:13px;background:#FFFFFF;color:#0F172A">
+                  <option value="">Select applied role…</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="candBenchmarkContent">
+              <div class="grid-4" style="margin-bottom:16px">
+                <div class="metric-card">
+                  <div class="metric-label">Your Score</div>
+                  <div class="metric-value mono" id="bmMyScore">—</div>
+                  <div class="metric-sub" id="bmMyScoreSource">Latest evaluation</div>
+                </div>
+                <div class="metric-card">
+                  <div class="metric-label">Role Average</div>
+                  <div class="metric-value mono" id="bmAvgScore">—</div>
+                  <div class="metric-sub">All evaluated applicants</div>
+                </div>
+                <div class="metric-card">
+                  <div class="metric-label">Top Score</div>
+                  <div class="metric-value mono" style="color:var(--success-bright)" id="bmTopScore">—</div>
+                  <div class="metric-sub">Highest role benchmark</div>
+                </div>
+                <div class="metric-card">
+                  <div class="metric-label">Your Rank</div>
+                  <div class="metric-value mono" id="bmMyRank">—</div>
+                  <div class="metric-sub" id="bmPercentileSub">Percentile standing</div>
+                </div>
+              </div>
+
+              <div class="card" style="background:#F8FAFC;margin-bottom:16px;padding:14px 16px">
+                <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748B;margin-bottom:10px">Score Comparison (0–100%)</div>
+                <div id="bmComparisonBars" style="display:grid;gap:10px"></div>
+                <div class="chip-group" id="bmAnonymousScores" style="margin-top:12px"></div>
+              </div>
+
+              <div>
+                <div style="font-size:13px;font-weight:700;color:#0F172A;margin-bottom:4px">Recommended Topics to Prepare</div>
+                <p style="font-size:12.5px;color:#64748B;margin:0 0 10px">Focus on these topics to close the gap with top candidates for this role.</p>
+                <div class="chip-group" id="bmPrepTopics"></div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- Voice Screening -->
@@ -383,8 +298,8 @@
             <div class="card">
               <div class="card-head" style="margin-bottom:14px">
                 <div>
-                  <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Assigned Screening Prompt</h3>
-                  <span style="font-size:13px;color:#64748B" id="candVoiceRoleHint">Role-aligned voice screening assessment</span>
+                  <h3 style="font-size:16px;font-weight:700;color:#0F172A;margin:0 0 3px">1. Role Screening Question</h3>
+                  <span style="font-size:13px;color:#64748B" id="candVoiceRoleHint">Answer aloud or upload an audio clip tailored to your selected role.</span>
                 </div>
                 <span class="badge badge-ok" id="candVoiceCompletionBadge">Pending</span>
               </div>
@@ -414,8 +329,8 @@
                 <span class="rec-dot" id="candVoiceRecDot"></span>
                 <button type="button" class="btn btn-sm" id="candVoiceStartBtn">Start Recording</button>
                 <button type="button" class="btn-secondary btn-sm" id="candVoiceStopBtn" disabled>Stop Recording</button>
-                <label for="candVoiceFileInput" class="btn-secondary btn-sm" style="margin:0;cursor:pointer">Upload Audio (.wav / .webm)</label>
-                <input type="file" id="candVoiceFileInput" accept=".wav,.webm,.mp3,.m4a,.ogg,.flac,audio/*" style="display:none">
+                <label for="candVoiceFileInput" class="btn-secondary btn-sm" style="margin:0;cursor:pointer">Upload Audio (.mp3 / .wav / .webm)</label>
+                <input type="file" id="candVoiceFileInput" accept=".mp3,.wav,.webm,.m4a,.ogg,.flac,audio/mpeg,audio/mp3,audio/*" style="display:none">
                 <button type="button" class="btn-danger-outline btn-sm" id="btn-delete-voice-recording" hidden>Delete Recording</button>
                 <span id="candVoiceRecStatus" style="font-size:13px;color:#475569">Ready to record</span>
               </div>
@@ -484,7 +399,6 @@
               <h1>AI Interview Simulator</h1>
               <p>Practice role-specific technical interviews, receive instant AI scoring and concept feedback, and track your readiness.</p>
             </div>
-            <span class="badge badge-admin" id="candSimEngineBadge">Engine: Ready</span>
           </div>
 
           <!-- Card 1: Configure Mock Interview -->
@@ -665,8 +579,9 @@
                   <div class="info-item"><span>Member Since</span><strong id="setCreatedAt">—</strong></div>
                 </div>
               </div>
-              <div>
+              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
                 <button type="button" class="btn-danger-outline" id="settingsLogoutBtn">Sign Out</button>
+                <button type="button" class="btn-danger-outline" id="settingsDeleteAccountBtn">Delete Account</button>
               </div>
             </div>
           </div>
@@ -675,9 +590,29 @@
     </div>
   </div>
 
+  <!-- Delete Account Confirmation Modal -->
+  <div id="deleteAccountModal" class="modal-backdrop" hidden>
+    <div class="modal-card" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="deleteAccountModalTitle">
+      <div class="modal-header">
+        <h3 id="deleteAccountModalTitle">Delete Account</h3>
+        <button type="button" class="modal-close" id="deleteAccountCloseBtn" aria-label="Close">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 8px;color:var(--text-secondary);font-size:14px;line-height:1.55">
+          Do you want to delete your account permanently? This action cannot be undone.
+        </p>
+        <p id="deleteAccountErrorMsg" class="msg msg-error" hidden></p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
+          <button type="button" class="btn-secondary" id="cancelDeleteAccountBtn">Cancel</button>
+          <button type="button" class="btn-danger-solid" id="confirmDeleteAccountBtn">Delete Permanently</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="js/auth.js?v=8"></script>
-  <script src="js/app.js?v=12"></script>
-  <script src="js/milestone3_candidate.js?v=8"></script>
-  <script src="js/candidate_m4.js?v=5"></script>
+  <script src="js/app.js?v=23"></script>
+  <script src="js/milestone3_candidate.js?v=9"></script>
+  <script src="js/candidate_m4.js?v=7"></script>
 </body>
 </html>

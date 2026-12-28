@@ -91,9 +91,14 @@ SKILL_SYNONYMS: dict[str, str] = {
     "node": "Node.js",
     "nodejs": "Node.js",
     "node.js": "Node.js",
+    "node js": "Node.js",
+    "react js": "React",
+    "vue js": "Vue.js",
+    "next js": "Next.js",
     "express": "Express.js",
     "expressjs": "Express.js",
     "express.js": "Express.js",
+    "express js": "Express.js",
     "fastapi": "FastAPI",
     "fast api": "FastAPI",
     "django": "Django",
@@ -116,6 +121,8 @@ SKILL_SYNONYMS: dict[str, str] = {
     "sqlite": "SQLite",
     "mongo": "MongoDB",
     "mongodb": "MongoDB",
+    "mongo db": "MongoDB",
+    "scikit": "Scikit-learn",
     "nosql": "NoSQL",
     "redis": "Redis",
     "supabase": "Supabase",
@@ -175,23 +182,66 @@ for _alias, _canonical in sorted(SKILL_SYNONYMS.items(), key=lambda item: len(it
     _ALIAS_PATTERNS.append((pattern, _canonical))
 
 
+# Section headings, conjunctions, and non-skill fragments that must never be emitted as skills.
+_NOISE_SKILL_TOKENS: set[str] = {
+    "&", "and", "or", "with", "for", "the", "a", "an", "in", "on", "of", "to", "etc", "n/a", "na", "none", "null",
+    "education", "experience", "qualifications", "qualification", "requirements", "requirement",
+    "skills", "skill", "required skills", "preferred skills", "optional skills", "nice to have",
+    "must have", "responsibilities", "overview", "summary", "about", "role", "title", "job title",
+    "degree", "bachelor", "bachelor's", "bachelors", "master", "master's", "masters", "phd", "doctorate",
+    "year", "years", "yr", "yrs", "knowledge", "ability", "strong", "plus", "bonus", "preferred",
+    "optional", "certification", "certifications", "projects", "background", "work", "industry",
+    "computer science", "related field", "equivalent", "skills & education", "experience & education",
+    "requirements & education", "qualifications & education",
+}
+
+_HEADING_FRAGMENT_RE = re.compile(
+    r"^(?:skills|requirements|qualifications|experience)\s*(?:&|and)\s*(?:education|experience|skills|qualifications)$"
+    r"|^&\s*(?:education|experience|skills|qualifications|requirements)\b",
+    re.IGNORECASE,
+)
+
+
 def _clean_key(raw: str) -> str:
     text = re.sub(r"\s+", " ", (raw or "").strip()).lower()
     return text.strip(" ,;:|•·")
 
 
+def is_valid_skill_token(skill: str) -> bool:
+    """Return False for conjunctions, punctuation, and JD section-heading fragments like '& Education'."""
+    cleaned = re.sub(r"\s+", " ", (skill or "").strip())
+    if not cleaned:
+        return False
+    if not re.search(r"[A-Za-z0-9]", cleaned):
+        return False
+    low = cleaned.lower()
+    if low in _NOISE_SKILL_TOKENS or _HEADING_FRAGMENT_RE.match(low):
+        return False
+    if low.startswith("&"):
+        return False
+    if re.fullmatch(r"\d+\+?(?:\s*(?:years?|yrs?))?", low):
+        return False
+    return True
+
+
 def normalize_skill(skill: str) -> str:
-    """Normalize a single skill string via the synonym dictionary."""
-    raw = re.sub(r"\s+", " ", (skill or "").strip()).strip(" ,;:|•·")
-    if not raw:
+    """Normalize a single skill string via the synonym dictionary, filtering noise/heading fragments."""
+    raw = re.sub(r"\s+", " ", (skill or "").strip()).strip(" ,;:|•·-–—\"'")
+    raw = re.sub(r"^(?:&+|and|or|plus)\s+", "", raw, flags=re.IGNORECASE).strip()
+    raw = re.sub(r"\s+(?:&+|and|or)$", "", raw, flags=re.IGNORECASE).strip(" ,;:|•·-–—\"'")
+    if not is_valid_skill_token(raw):
         return ""
 
     key = _clean_key(raw)
+    if key in _NOISE_SKILL_TOKENS:
+        return ""
     if key in SKILL_SYNONYMS:
         return SKILL_SYNONYMS[key]
 
     # Try stripping parenthetical notes like "Python (NumPy/Pandas)" or "ML (Scikit-learn)"
     base = re.sub(r"\s*\([^)]*\)\s*", " ", key).strip()
+    if not is_valid_skill_token(base):
+        return ""
     if base in SKILL_SYNONYMS:
         return SKILL_SYNONYMS[base]
 

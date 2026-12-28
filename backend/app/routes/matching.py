@@ -14,6 +14,7 @@ from app.auth import require_hr_or_admin
 from app.candidate_data import fetch_all_hydrated_candidates, fetch_hydrated_candidate_detail
 from matching.evaluate import evaluate_candidate, rank_candidates
 from matching.jd_parser import parse_jd_text, read_jd_file
+from matching.normalizer import normalize_skill
 
 router = APIRouter(tags=["matching"])
 
@@ -54,8 +55,8 @@ def get_matching_summary() -> dict[str, Any]:
             "score_distribution": {"strong": 0, "good": 0, "partial": 0, "low": 0},
         }
     scores = [float(r.get("matching_score") or 0) for r in reports]
-    strong_fit = sum(1 for s in scores if s >= 80.0)
-    moderate_fit = sum(1 for s in scores if 60.0 <= s < 80.0)
+    strong_fit = sum(1 for s in scores if s >= 85.0)
+    moderate_fit = sum(1 for s in scores if 60.0 <= s < 85.0)
     low_fit = sum(1 for s in scores if s < 60.0)
     qualified = strong_fit + moderate_fit
     qual_rate = round((qualified / len(scores)) * 100.0, 1) if scores else 0.0
@@ -107,8 +108,8 @@ def get_skill_gap_trends(limit: int = 8) -> list[dict[str, Any]]:
     counts: dict[str, int] = {}
     for rep in reports:
         gap = rep.get("skill_gap_report") or {}
-        for sk in gap.get("Missing Skills") or []:
-            clean = str(sk or "").strip()
+        for sk in gap.get("Missing Skills") or rep.get("missing_skills") or []:
+            clean = normalize_skill(str(sk or ""))
             if clean:
                 counts[clean] = counts.get(clean, 0) + 1
     ranked = sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:limit]
@@ -250,7 +251,7 @@ async def match_candidates_endpoint(request: Request, _admin_user: dict = Depend
     top_ranked = ranked[:10]
     reports = [item["skill_gap_report"] for item in top_ranked]
     avg_score = round(sum(item["matching_score"] for item in top_ranked) / len(top_ranked), 1) if top_ranked else 0.0
-    strong_count = sum(1 for item in top_ranked if item["matching_score"] >= 80.0)
+    strong_count = sum(1 for item in top_ranked if item["matching_score"] >= 85.0)
     backend_name = top_ranked[0]["embedding_backend"] if top_ranked else "semantic-concept-tfidf-fallback"
 
     return {

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_hr_manager
 from ats.sync import (
+    export_ats_status_report,
     fetch_ats_logs,
     fetch_synced_candidates,
     list_ats_providers,
@@ -90,3 +91,15 @@ def api_ats_synced_candidates(
         "providers": list_ats_providers(),
         "synced_candidates": fetch_synced_candidates(provider=active_filter, limit=limit),
     }
+
+
+@router.get("/export")
+def api_ats_export(
+    provider: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    _hr: dict = Depends(require_hr_manager),
+):
+    try:
+        return export_ats_status_report(provider=provider, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -26,7 +26,7 @@ from app.parser.extract import extract_text_from_docx, parse_text, read_resume
 from app.routes.admin import router as admin_router
 from app.routes.ats import router as ats_router
 from app.routes.auth import router as auth_router
-from app.routes.candidate import router as candidate_router
+from app.routes.candidate import router as candidate_router, sync_parsed_resume_to_profile
 from app.routes.feedback import router as feedback_router
 from app.routes.interview import router as interview_router
 from app.routes.matching import router as matching_router
@@ -200,6 +200,9 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
                     ),
                 )
                 saved_resume = cur.fetchone()
+                profile_completion = None
+                if current_user.get("role") == "candidate":
+                    profile_completion = sync_parsed_resume_to_profile(cur, current_user["id"], parsed, backfill_only=False)
             conn.commit()
 
         return {
@@ -210,6 +213,7 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
             "extracted_text": extracted_preview,
             "profile_data": parsed,
             "extraction_summary": extraction_summary,
+            "profile_completion": profile_completion,
         }
     except HTTPException:
         raise
