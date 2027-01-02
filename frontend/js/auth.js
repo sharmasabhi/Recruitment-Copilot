@@ -19,6 +19,8 @@ async function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (typeof FormData !== 'undefined' && options.body instanceof FormData) {
     headers.delete('Content-Type');
+  } else if (typeof options.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
   }
   const token = getToken();
   if (token && !headers.has('Authorization')) {
@@ -38,7 +40,11 @@ async function apiFetch(path, options = {}) {
     }
   }
   if (!response.ok) {
-    const err = new Error(data.detail || data.msg || `Request failed (${response.status})`);
+    const errMsg =
+      typeof data?.detail === 'string'
+        ? data.detail
+        : data?.detail?.[0]?.msg || data?.message || data?.error || data?.msg || `Request failed (${response.status})`;
+    const err = new Error(errMsg);
     err.status = response.status;
     err.data = data;
     throw err;

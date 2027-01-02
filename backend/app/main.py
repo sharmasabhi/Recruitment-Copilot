@@ -21,7 +21,7 @@ load_dotenv(BACKEND_DIR / ".env")
 
 from app.auth import get_current_user, provision_admin, provision_hr_manager
 from app.db import get_db_connection
-from app.m4_store import ensure_milestone4_tables
+from app.m4_store import ensure_milestone4_tables, log_candidate_activity
 from app.parser.extract import extract_text_from_docx, parse_text, read_resume
 from app.routes.admin import router as admin_router
 from app.routes.ats import router as ats_router
@@ -203,6 +203,15 @@ async def parse_resume(file: UploadFile = File(...), current_user: dict = Depend
                 profile_completion = None
                 if current_user.get("role") == "candidate":
                     profile_completion = sync_parsed_resume_to_profile(cur, current_user["id"], parsed, backfill_only=False)
+                    log_candidate_activity(
+                        cur=cur,
+                        candidate_id=current_user["id"],
+                        candidate_name=current_user.get("full_name") or "",
+                        candidate_email=current_user.get("email") or "",
+                        event_type="resume_uploaded",
+                        action_label="Resume Uploaded",
+                        description=f"Uploaded and parsed {safe_name}",
+                    )
             conn.commit()
 
         return {

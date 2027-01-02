@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.auth import require_candidate
 from app.db import get_db_connection
+from app.m4_store import log_candidate_activity
 
 router = APIRouter(prefix="/api/candidate", tags=["candidate"])
 
@@ -92,15 +93,18 @@ def recalculate_completion(cur, candidate_id: str, touch_updated_at: bool = True
         score += 10
 
     cur.execute("SELECT COUNT(*) AS cnt FROM public.skills WHERE candidate_id = %s::uuid", (candidate_id,))
-    if (cur.fetchone() or {}).get("cnt", 0) > 0:
+    skills_cnt = int((cur.fetchone() or {}).get("cnt") or 0)
+    if skills_cnt > 0:
         score += 15
 
     cur.execute("SELECT COUNT(*) AS cnt FROM public.education WHERE candidate_id = %s::uuid", (candidate_id,))
-    if (cur.fetchone() or {}).get("cnt", 0) > 0:
+    edu_cnt = int((cur.fetchone() or {}).get("cnt") or 0)
+    if edu_cnt > 0:
         score += 15
 
     cur.execute("SELECT COUNT(*) AS cnt FROM public.experience WHERE candidate_id = %s::uuid", (candidate_id,))
-    if (cur.fetchone() or {}).get("cnt", 0) > 0:
+    exp_cnt = int((cur.fetchone() or {}).get("cnt") or 0)
+    if exp_cnt > 0:
         score += 15
 
     cur.execute(
@@ -111,15 +115,25 @@ def recalculate_completion(cur, candidate_id: str, touch_updated_at: bool = True
         """,
         (candidate_id, candidate_id),
     )
-    if (cur.fetchone() or {}).get("cnt", 0) > 0:
+    proj_cert_cnt = int((cur.fetchone() or {}).get("cnt") or 0)
+    if proj_cert_cnt > 0:
         score += 5
 
     cur.execute(
         "SELECT 1 FROM public.resumes WHERE candidate_id = %s::uuid AND upload_status = 'parsed' LIMIT 1",
         (candidate_id,),
     )
-    if cur.fetchone():
+    has_parsed_resume = bool(cur.fetchone())
+    if has_parsed_resume:
         score += 10
+
+    has_extra_profile = any(
+        (prof.get(k) or "").strip()
+        for k in ("phone", "location", "summary", "linkedin_url", "github_url", "portfolio_url")
+    )
+    saved_entries = skills_cnt + edu_cnt + exp_cnt + proj_cert_cnt
+    if not has_parsed_resume and saved_entries == 0 and not has_extra_profile:
+        score = 0
 
     score = min(100, score)
     if touch_updated_at:
@@ -548,6 +562,15 @@ def update_profile(body: ProfileUpdate, candidate: dict = Depends(require_candid
                 ),
             )
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -641,6 +664,15 @@ def apply_parsed_resume(body: ApplyParsedResumeInput, candidate: dict = Depends(
                     )
 
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -662,6 +694,15 @@ def add_skill(body: SkillInput, candidate: dict = Depends(require_candidate)):
                 (cid, name, body.skill_type.strip() or "technical"),
             )
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -673,6 +714,15 @@ def delete_skill(skill_id: str, candidate: dict = Depends(require_candidate)):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM public.skills WHERE id = %s::uuid AND candidate_id = %s::uuid", (skill_id, cid))
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -692,6 +742,15 @@ def add_education(body: EducationInput, candidate: dict = Depends(require_candid
                 (cid, body.degree.strip(), body.institution.strip(), _clean_opt(body.field_of_study), body.graduation_year, _clean_opt(body.grade)),
             )
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -712,6 +771,15 @@ def update_education(item_id: str, body: EducationInput, candidate: dict = Depen
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Education record not found.")
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -723,6 +791,15 @@ def delete_education(item_id: str, candidate: dict = Depends(require_candidate))
         with conn.cursor() as cur:
             cur.execute("DELETE FROM public.education WHERE id = %s::uuid AND candidate_id = %s::uuid", (item_id, cid))
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -742,6 +819,15 @@ def add_experience(body: ExperienceInput, candidate: dict = Depends(require_cand
                 (cid, body.job_title.strip(), body.company.strip(), _clean_opt(body.start_date), _clean_opt(body.end_date), _clean_opt(body.description)),
             )
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -762,6 +848,15 @@ def update_experience(item_id: str, body: ExperienceInput, candidate: dict = Dep
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Experience record not found.")
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -773,6 +868,15 @@ def delete_experience(item_id: str, candidate: dict = Depends(require_candidate)
         with conn.cursor() as cur:
             cur.execute("DELETE FROM public.experience WHERE id = %s::uuid AND candidate_id = %s::uuid", (item_id, cid))
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -792,6 +896,15 @@ def add_project(body: ProjectInput, candidate: dict = Depends(require_candidate)
                 (cid, body.project_name.strip(), _clean_opt(body.description), _clean_opt(body.technologies), _clean_opt(body.project_url)),
             )
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -812,6 +925,15 @@ def update_project(item_id: str, body: ProjectInput, candidate: dict = Depends(r
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Project record not found.")
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -823,6 +945,15 @@ def delete_project(item_id: str, candidate: dict = Depends(require_candidate)):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM public.projects WHERE id = %s::uuid AND candidate_id = %s::uuid", (item_id, cid))
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -842,6 +973,15 @@ def add_certification(body: CertificationInput, candidate: dict = Depends(requir
                 (cid, body.certification_name.strip(), _clean_opt(body.issuing_organization), _clean_opt(body.issue_date), _clean_opt(body.credential_url)),
             )
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -862,6 +1002,15 @@ def update_certification(item_id: str, body: CertificationInput, candidate: dict
             if cur.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Certification record not found.")
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -873,6 +1022,15 @@ def delete_certification(item_id: str, candidate: dict = Depends(require_candida
         with conn.cursor() as cur:
             cur.execute("DELETE FROM public.certifications WHERE id = %s::uuid AND candidate_id = %s::uuid", (item_id, cid))
             recalculate_completion(cur, cid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=cid,
+                candidate_name=candidate.get("full_name") or "",
+                candidate_email=candidate.get("email") or "",
+                event_type="profile_updated",
+                action_label="Profile Updated",
+                description="Updated candidate profile details",
+            )
             conn.commit()
             return _fetch_full_profile(cur, cid)
 
@@ -917,6 +1075,17 @@ def candidate_personal_recommendations(candidate: dict = Depends(require_candida
         raise HTTPException(status_code=404, detail="Candidate profile not found.")
 
     p = hydrated["profile"]
+    has_resume = any(r.get("upload_status") == "parsed" for r in (hydrated.get("resume_history") or []))
+    saved_entries_cnt = (
+        len(hydrated["skills"])
+        + len(hydrated["education"])
+        + len(hydrated["experience"])
+        + len(hydrated["projects"])
+        + len(hydrated["certifications"])
+        + (1 if (p.get("summary") or "").strip() else 0)
+    )
+    has_eval_profile = has_resume or saved_entries_cnt > 0
+
     scoring_cand = {
         "id": p["id"],
         "full_name": p["full_name"],
@@ -936,11 +1105,11 @@ def candidate_personal_recommendations(candidate: dict = Depends(require_candida
         ev = evaluate_candidate(scoring_cand, job)
         recommended_jobs.append({
             "job_role": job["job_role"],
-            "match_score": ev["matching_score"],
-            "skill_score": ev["skill_score"],
-            "semantic_score": ev["semantic_score"],
-            "match_tier": ev["match_tier"],
-            "matched_skills": ev["Matched Skills"],
+            "match_score": ev["matching_score"] if has_eval_profile else 0.0,
+            "skill_score": ev["skill_score"] if has_eval_profile else 0.0,
+            "semantic_score": ev["semantic_score"] if has_eval_profile else 0.0,
+            "match_tier": ev["match_tier"] if has_eval_profile else "Low Fit",
+            "matched_skills": ev["Matched Skills"] if has_eval_profile else [],
             "missing_skills": ev["Missing Skills"],
             "recommendations": ev["Recommendations"],
         })
@@ -1395,8 +1564,19 @@ def get_candidate_benchmarks(
     # Evaluate candidate's own profile against job spec for skill gaps & fallback score
     my_eval = None
     my_skills_lower: set[str] = set()
+    has_profile_eval_data = False
     if my_profile:
         p = my_profile["profile"]
+        has_resume = any(r.get("upload_status") == "parsed" for r in (my_profile.get("resume_history") or []))
+        has_entries = bool(
+            my_profile["skills"]
+            or my_profile["education"]
+            or my_profile["experience"]
+            or my_profile["projects"]
+            or my_profile["certifications"]
+            or (p.get("summary") or "").strip()
+        )
+        has_profile_eval_data = has_resume or has_entries
         my_skills_list = [s["skill_name"] for s in my_profile["skills"]]
         my_skills_lower = {sk.lower() for sk in my_skills_list}
         my_eval = evaluate_candidate(
@@ -1418,7 +1598,8 @@ def get_candidate_benchmarks(
         for ms in (my_eval.get("Missing Skills") or []):
             _add_missing_topic(ms)
 
-    if my_key not in applicant_scores:
+    is_self_evaluated = (my_key in applicant_scores) or has_profile_eval_data
+    if my_key not in applicant_scores and has_profile_eval_data:
         fallback_my_score = float((my_eval or {}).get("matching_score") or 0.0)
         applicant_scores[my_key] = {
             "is_me": True,
@@ -1433,6 +1614,15 @@ def get_candidate_benchmarks(
             cand_id = str(cand_row.get("id") or "")
             cand_em = str(cand_row.get("email") or "").strip().lower()
             if _is_me(cand_id, cand_em):
+                continue
+            cand_has_data = bool(
+                cand_row.get("skills")
+                or cand_row.get("education")
+                or cand_row.get("experience")
+                or cand_row.get("projects")
+                or (cand_row.get("resume_text") or "").strip()
+            )
+            if not cand_has_data:
                 continue
             ev = evaluate_candidate(cand_row, job_spec)
             sc = round(float(ev.get("matching_score") or 0.0), 1)
@@ -1466,16 +1656,31 @@ def get_candidate_benchmarks(
         reverse=True,
     )
     total_applicants = len(cohort)
-    my_score = applicant_scores[my_key]["score"]
     avg_score = round(sum(x["score"] for x in cohort) / total_applicants, 1) if total_applicants else 0.0
     top_score = round(max(x["score"] for x in cohort), 1) if cohort else 0.0
-    my_rank = next((i + 1 for i, item in enumerate(cohort) if item["is_me"]), 1)
-    percentile = max(1, min(100, round((my_rank / max(total_applicants, 1)) * 100)))
+
+    if is_self_evaluated and my_key in applicant_scores:
+        my_score = applicant_scores[my_key]["score"]
+        score_source = applicant_scores[my_key]["source"]
+        my_rank = next((i + 1 for i, item in enumerate(cohort) if item["is_me"]), 1)
+        percentile = max(1, min(100, round((my_rank / max(total_applicants, 1)) * 100)))
+        percentile_label = f"Top {percentile}%"
+    else:
+        my_score = 0.0
+        score_source = "Upload a resume to calculate your match score"
+        my_rank = None
+        percentile = None
+        percentile_label = "Unranked"
 
     anonymous_scores: list[str] = []
     anonymous_breakdown: list[dict] = []
-    for idx, item in enumerate(cohort):
-        label = "You" if item["is_me"] else _anonymous_slot_label(idx)
+    peer_idx = 0
+    for item in cohort:
+        if item["is_me"]:
+            label = "You"
+        else:
+            label = _anonymous_slot_label(peer_idx)
+            peer_idx += 1
         score_val = round(float(item["score"]), 1)
         anonymous_scores.append(f"{label}: {score_val:.1f}%")
         anonymous_breakdown.append({
@@ -1486,14 +1691,15 @@ def get_candidate_benchmarks(
 
     return {
         "role": target_role,
+        "is_evaluated": is_self_evaluated,
         "total_applicants": total_applicants,
         "my_score": my_score,
         "avg_score": avg_score,
         "top_score": top_score,
         "my_rank": my_rank,
         "percentile": percentile,
-        "percentile_label": f"Top {percentile}%",
-        "score_source": applicant_scores[my_key]["source"],
+        "percentile_label": percentile_label,
+        "score_source": score_source,
         "top_missing_topics": my_missing_topics[:5],
         "anonymous_scores": anonymous_scores,
         "anonymous_breakdown": anonymous_breakdown,

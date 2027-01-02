@@ -37,10 +37,69 @@
             <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required>
             <button type="button" class="password-toggle-btn" data-toggle-password="loginPassword" aria-label="Toggle password visibility" aria-pressed="false"></button>
           </div>
+          <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+            <button type="button" id="forgotPasswordLink" style="background:none; border:none; padding:0; color:#2563eb; font-size:13px; font-weight:500; cursor:pointer;">Forgot password?</button>
+          </div>
         </div>
         <button type="submit" id="loginBtn" style="width:100%">Sign In</button>
         <p id="loginStatus" class="msg" role="status"></p>
       </form>
+
+      <div id="forgotPasswordSection" hidden>
+        <h2>Reset Password</h2>
+        <p style="font-size:13.5px; color:#64748b; margin-bottom:16px;">Enter your account email to receive a 15-minute password reset code.</p>
+
+        <form id="forgotStep1Form">
+          <div class="field">
+            <label for="resetEmail">Account Email</label>
+            <input id="resetEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </div>
+          <button type="submit" id="sendResetCodeBtn" style="width:100%">Send Reset Code / Link</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+            <button type="button" id="haveResetCodeBtn" style="background:none; border:none; padding:0; color:#475569; font-size:13px; cursor:pointer;">Already have a reset code?</button>
+            <button type="button" class="back-to-login-btn" style="background:none; border:none; padding:0; color:#2563eb; font-size:13px; font-weight:500; cursor:pointer;">Back to Sign In</button>
+          </div>
+        </form>
+
+        <form id="forgotStep2Form" hidden>
+          <div id="devResetToast" hidden style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12.5px; color:#1e3a8a;">
+            <div style="font-weight:600; margin-bottom:4px;">Dev Mode Reset Code (no SMTP configured):</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <code id="devResetTokenValue" style="background:#ffffff; border:1px solid #cbd5e1; border-radius:4px; padding:3px 7px; font-size:12px; word-break:break-all;"></code>
+              <button type="button" id="fillDevTokenBtn" style="background:#2563eb; color:#ffffff; border:none; border-radius:6px; padding:4px 10px; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;">Use Code</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="resetConfirmEmail">Account Email</label>
+            <input id="resetConfirmEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </div>
+          <div class="field">
+            <label for="resetToken">Reset Code / Token</label>
+            <input id="resetToken" type="text" autocomplete="one-time-code" placeholder="Enter your reset code" required>
+          </div>
+          <div class="field">
+            <label for="resetNewPassword">New Password</label>
+            <div class="password-input-wrap">
+              <input id="resetNewPassword" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required>
+              <button type="button" class="password-toggle-btn" data-toggle-password="resetNewPassword" aria-label="Toggle password visibility" aria-pressed="false"></button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="resetConfirmPassword">Confirm Password</label>
+            <div class="password-input-wrap">
+              <input id="resetConfirmPassword" type="password" autocomplete="new-password" placeholder="Re-enter your new password" minlength="6" required>
+              <button type="button" class="password-toggle-btn" data-toggle-password="resetConfirmPassword" aria-label="Toggle password visibility" aria-pressed="false"></button>
+            </div>
+          </div>
+          <button type="submit" id="updatePasswordBtn" style="width:100%">Update Password</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+            <button type="button" id="resendResetCodeBtn" style="background:none; border:none; padding:0; color:#475569; font-size:13px; cursor:pointer;">Request new code</button>
+            <button type="button" class="back-to-login-btn" style="background:none; border:none; padding:0; color:#2563eb; font-size:13px; font-weight:500; cursor:pointer;">Back to Sign In</button>
+          </div>
+        </form>
+
+        <p id="forgotStatus" class="msg" role="status"></p>
+      </div>
 
       <form id="registerForm" hidden>
         <h2>Create Candidate Account</h2>
@@ -75,7 +134,7 @@
     <footer>&copy; Recruitment Copilot</footer>
   </main>
 
-  <script src="js/auth.js?v=6"></script>
+  <script src="js/auth.js?v=7"></script>
   <script>
     const tabLogin = document.getElementById('tabLogin');
     const tabRegister = document.getElementById('tabRegister');
@@ -114,21 +173,207 @@
       });
     });
 
+    const forgotPasswordSection = document.getElementById('forgotPasswordSection');
+    const forgotPasswordLink = document.getElementById('forgotPasswordLink');
+    const forgotStep1Form = document.getElementById('forgotStep1Form');
+    const forgotStep2Form = document.getElementById('forgotStep2Form');
+    const resetEmailInput = document.getElementById('resetEmail');
+    const resetConfirmEmailInput = document.getElementById('resetConfirmEmail');
+    const resetTokenInput = document.getElementById('resetToken');
+    const resetNewPasswordInput = document.getElementById('resetNewPassword');
+    const resetConfirmPasswordInput = document.getElementById('resetConfirmPassword');
+    const sendResetCodeBtn = document.getElementById('sendResetCodeBtn');
+    const updatePasswordBtn = document.getElementById('updatePasswordBtn');
+    const forgotStatus = document.getElementById('forgotStatus');
+    const devResetToast = document.getElementById('devResetToast');
+    const devResetTokenValue = document.getElementById('devResetTokenValue');
+    const fillDevTokenBtn = document.getElementById('fillDevTokenBtn');
+    const haveResetCodeBtn = document.getElementById('haveResetCodeBtn');
+    const resendResetCodeBtn = document.getElementById('resendResetCodeBtn');
+
     function showTab(mode) {
       const isLogin = mode === 'login';
+      const isRegister = mode === 'register';
+      const isForgot = mode === 'forgot';
       tabLogin.classList.toggle('active', isLogin);
-      tabRegister.classList.toggle('active', !isLogin);
+      tabRegister.classList.toggle('active', isRegister);
       loginForm.hidden = !isLogin;
-      registerForm.hidden = isLogin;
+      registerForm.hidden = !isRegister;
+      if (forgotPasswordSection) forgotPasswordSection.hidden = !isForgot;
       resetPasswordToggles();
       loginStatus.textContent = '';
       loginStatus.className = 'msg';
       registerStatus.textContent = '';
       registerStatus.className = 'msg';
+      if (forgotStatus && !isForgot) {
+        forgotStatus.textContent = '';
+        forgotStatus.className = 'msg';
+      }
+    }
+
+    function openForgotStep(stepNumber) {
+      if (!forgotStep1Form || !forgotStep2Form) return;
+      forgotStep1Form.hidden = stepNumber !== 1;
+      forgotStep2Form.hidden = stepNumber !== 2;
+      if (stepNumber === 1 && devResetToast) {
+        devResetToast.hidden = true;
+        devResetToast.style.display = 'none';
+        if (devResetTokenValue) devResetTokenValue.textContent = '';
+      }
     }
 
     tabLogin.addEventListener('click', () => showTab('login'));
     tabRegister.addEventListener('click', () => showTab('register'));
+
+    if (forgotPasswordLink) {
+      forgotPasswordLink.addEventListener('click', () => {
+        const prefill = (document.getElementById('loginEmail')?.value || '').trim();
+        if (resetEmailInput && prefill) resetEmailInput.value = prefill;
+        if (resetConfirmEmailInput && prefill) resetConfirmEmailInput.value = prefill;
+        if (forgotStatus) {
+          forgotStatus.textContent = '';
+          forgotStatus.className = 'msg';
+        }
+        openForgotStep(1);
+        showTab('forgot');
+      });
+    }
+
+    document.querySelectorAll('.back-to-login-btn').forEach((btn) => {
+      btn.addEventListener('click', () => showTab('login'));
+    });
+
+    if (haveResetCodeBtn) {
+      haveResetCodeBtn.addEventListener('click', () => {
+        const email = (resetEmailInput?.value || document.getElementById('loginEmail')?.value || '').trim();
+        if (resetConfirmEmailInput && email) resetConfirmEmailInput.value = email;
+        openForgotStep(2);
+      });
+    }
+
+    if (resendResetCodeBtn) {
+      resendResetCodeBtn.addEventListener('click', () => {
+        const email = (resetConfirmEmailInput?.value || '').trim();
+        if (resetEmailInput && email) resetEmailInput.value = email;
+        if (forgotStatus) {
+          forgotStatus.textContent = '';
+          forgotStatus.className = 'msg';
+        }
+        openForgotStep(1);
+      });
+    }
+
+    if (fillDevTokenBtn && devResetTokenValue && resetTokenInput) {
+      fillDevTokenBtn.addEventListener('click', () => {
+        resetTokenInput.value = devResetTokenValue.textContent.trim();
+        resetTokenInput.focus();
+      });
+    }
+
+    if (forgotStep1Form) {
+      forgotStep1Form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const email = (resetEmailInput?.value || '').trim().toLowerCase();
+        forgotStatus.textContent = '';
+        forgotStatus.className = 'msg';
+        if (devResetToast) {
+          devResetToast.hidden = true;
+          devResetToast.style.display = 'none';
+          if (devResetTokenValue) devResetTokenValue.textContent = '';
+        }
+        sendResetCodeBtn.disabled = true;
+        sendResetCodeBtn.textContent = 'Sending...';
+        try {
+          const data = await apiFetch('/api/auth/forgot-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email }),
+          });
+          if (resetConfirmEmailInput) resetConfirmEmailInput.value = email;
+          if (resetTokenInput) resetTokenInput.value = '';
+          if (resetNewPasswordInput) resetNewPasswordInput.value = '';
+          if (resetConfirmPasswordInput) resetConfirmPasswordInput.value = '';
+          openForgotStep(2);
+          if (data.dev_reset_token && devResetToast && devResetTokenValue) {
+            devResetTokenValue.textContent = data.dev_reset_token;
+            devResetToast.hidden = false;
+            devResetToast.style.display = 'block';
+          } else if (devResetToast) {
+            devResetToast.hidden = true;
+            devResetToast.style.display = 'none';
+            if (devResetTokenValue) devResetTokenValue.textContent = '';
+          }
+          forgotStatus.textContent = data.message || 'A 15-minute password reset code has been sent to your email address.';
+          forgotStatus.className = 'msg msg-ok';
+        } catch (err) {
+          const data = err?.data;
+          const msg =
+            typeof data?.detail === 'string'
+              ? data.detail
+              : data?.detail?.[0]?.msg || data?.message || data?.error || (err?.message && err.message !== '[object Object]' ? err.message : 'Unregistered Gmail');
+          forgotStatus.textContent = msg;
+          forgotStatus.className = 'msg msg-error';
+        } finally {
+          sendResetCodeBtn.disabled = false;
+          sendResetCodeBtn.textContent = 'Send Reset Code / Link';
+        }
+      });
+    }
+
+    if (forgotStep2Form) {
+      forgotStep2Form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const email = (resetConfirmEmailInput?.value || '').trim().toLowerCase();
+        const token = (resetTokenInput?.value || '').trim();
+        const newPassword = resetNewPasswordInput?.value || '';
+        const confirmPassword = resetConfirmPasswordInput?.value || '';
+        forgotStatus.textContent = '';
+        forgotStatus.className = 'msg';
+
+        if (newPassword.length < 6) {
+          forgotStatus.textContent = 'New password must be at least 6 characters.';
+          forgotStatus.className = 'msg msg-error';
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          forgotStatus.textContent = 'New password and confirm password do not match.';
+          forgotStatus.className = 'msg msg-error';
+          return;
+        }
+
+        updatePasswordBtn.disabled = true;
+        updatePasswordBtn.textContent = 'Updating...';
+        try {
+          const data = await apiFetch('/api/auth/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, token, new_password: newPassword }),
+          });
+          if (devResetToast) devResetToast.hidden = true;
+          if (resetTokenInput) resetTokenInput.value = '';
+          if (resetNewPasswordInput) resetNewPasswordInput.value = '';
+          if (resetConfirmPasswordInput) resetConfirmPasswordInput.value = '';
+          const loginEmailEl = document.getElementById('loginEmail');
+          const loginPassEl = document.getElementById('loginPassword');
+          if (loginEmailEl) loginEmailEl.value = email;
+          if (loginPassEl) loginPassEl.value = '';
+          showTab('login');
+          loginStatus.textContent = data.message || 'Password has been reset. You can now sign in with your new password.';
+          loginStatus.className = 'msg msg-ok';
+        } catch (err) {
+          const data = err?.data;
+          const msg =
+            typeof data?.detail === 'string'
+              ? data.detail
+              : data?.detail?.[0]?.msg || data?.message || data?.error || (err?.message && err.message !== '[object Object]' ? err.message : 'Failed to reset password.');
+          forgotStatus.textContent = msg;
+          forgotStatus.className = 'msg msg-error';
+        } finally {
+          updatePasswordBtn.disabled = false;
+          updatePasswordBtn.textContent = 'Update Password';
+        }
+      });
+    }
 
     (async function checkExistingSession() {
       try {

@@ -5,11 +5,14 @@ from app.auth import (
     change_user_password,
     create_access_token,
     create_candidate_user,
+    create_password_reset_request,
     get_current_user,
     require_candidate,
+    reset_user_password,
     revoke_token,
 )
 from app.db import get_db_connection
+from app.m4_store import log_candidate_activity
 from app.routes.admin import _cascade_delete_candidate_in_tx, _cleanup_uploaded_files
 from app.routes.matching import remove_cached_report
 
@@ -29,6 +32,16 @@ class RegisterRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    token: str = Field(..., min_length=1, max_length=256)
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
@@ -95,9 +108,19 @@ def delete_own_account(
         raise HTTPException(status_code=403, detail="Only candidate accounts can be self-deleted here.")
 
     file_paths: list[str] = []
+    full_name = (current_user.get("full_name") or "").strip()
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             file_paths = _cascade_delete_candidate_in_tx(cur, user_id)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=None,
+                candidate_name=full_name,
+                candidate_email=email,
+                event_type="account_deleted",
+                action_label="Deleted",
+                description="Deleted account",
+            )
         conn.commit()
 
     _cleanup_uploaded_files(file_paths)
@@ -118,3 +141,14 @@ def candidate_profile(candidate: dict = Depends(require_candidate)):
 def change_password(body: ChangePasswordRequest, current_user: dict = Depends(get_current_user)):
     change_user_password(current_user["id"], body.current_password, body.new_password)
     return {"status": "ok", "message": "Password updated successfully."}
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotPasswordRequest):
+    return create_password_reset_request(body.email)
+
+
+@router.post("/reset-password")
+def reset_password(body: ResetPasswordRequest):
+    reset_user_password(body.email, body.token, body.new_password)
+    return {"status": "ok", "message": "Password has been reset. You can now sign in with your new password."}

@@ -96,23 +96,29 @@
 
     try {
       const bm = await apiFetch(`/api/candidate/benchmarks?role=${encodeURIComponent(role)}&t=${Date.now()}`, { cache: 'no-store' });
-      const mySc = Number(bm.my_score || 0);
+      const evaluated = bm.is_evaluated !== false && bm.my_rank !== null && bm.my_rank !== undefined;
+      const mySc = evaluated ? Number(bm.my_score || 0) : 0;
       const avgSc = Number(bm.avg_score || 0);
       const topSc = Number(bm.top_score || 0);
 
-      setText('bmMyScore', `${mySc.toFixed(1)}%`);
-      setText('bmMyScoreSource', bm.score_source || 'Latest evaluation');
+      setText('bmMyScore', evaluated ? `${mySc.toFixed(1)}%` : '0.0%');
+      setText('bmMyScoreSource', bm.score_source || (evaluated ? 'Latest evaluation' : 'Upload a resume to calculate your match score'));
       setText('bmAvgScore', `${avgSc.toFixed(1)}%`);
       setText('bmTopScore', `${topSc.toFixed(1)}%`);
-      setText('bmMyRank', `#${bm.my_rank || 1} of ${bm.total_applicants || 1}`);
-      setText('bmPercentileSub', bm.percentile_label ? `${bm.percentile_label} of applicants` : 'Peer rank');
+      setText('bmMyRank', evaluated ? `#${bm.my_rank} of ${bm.total_applicants || 1}` : 'Unranked');
+      setText('bmPercentileSub', evaluated ? (bm.percentile_label ? `${bm.percentile_label} of applicants` : 'Peer rank') : 'Upload a resume to rank');
 
       if (barsEl) {
-        const rows = [
-          { label: 'Your Score', val: mySc, color: '#2563EB' },
-          { label: 'Role Average', val: avgSc, color: '#64748B' },
-          { label: 'Top Score', val: topSc, color: '#16A34A' },
-        ];
+        const rows = evaluated
+          ? [
+              { label: 'Your Score', val: mySc, color: '#2563EB' },
+              { label: 'Role Average', val: avgSc, color: '#64748B' },
+              { label: 'Top Score', val: topSc, color: '#16A34A' },
+            ]
+          : [
+              { label: 'Role Average', val: avgSc, color: '#64748B' },
+              { label: 'Top Score', val: topSc, color: '#16A34A' },
+            ];
         barsEl.innerHTML = rows.map(item => `
           <div>
             <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px">

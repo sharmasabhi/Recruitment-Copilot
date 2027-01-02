@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 from typing import Any
@@ -192,6 +193,113 @@ def _decode_audio_to_16k_mono(audio_bytes: bytes) -> np.ndarray | None:
     return np.clip(samples, -1.0, 1.0).astype(np.float32)
 
 
+def _pcm_to_wav_bytes(pcm: np.ndarray, sample_rate: int = 16000) -> bytes:
+    int16 = np.clip(np.asarray(pcm, dtype=np.float32) * 32767.0, -32768.0, 32767.0).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(int16.tobytes())
+    return buf.getvalue()
+
+
+def _convert_audio_bytes_to_16k_mono_wav(
+    audio_bytes: bytes,
+    ext: str,
+) -> tuple[bytes | None, bool, bool]:
+    """
+    Normalize uploaded .wav/.mp3/.webm/.m4a/.ogg/.flac bytes to 16 kHz mono 16-bit PCM WAV.
+
+    Returns (wav_bytes, ffmpeg_missing, conversion_failed).
+    """
+    clean_ext = (ext or ".wav").lower()
+    if not clean_ext.startswith("."):
+        clean_ext = f".{clean_ext}"
+
+    # Fast-path for valid WAV: keep untouched if already 16 kHz mono PCM16, else resample cleanly.
+    if clean_ext == ".wav":
+        try:
+            with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+                if wf.getnchannels() == 1 and wf.getframerate() == 16000 and wf.getsampwidth() == 2:
+                    return audio_bytes, False, False
+        except Exception:
+            pass
+        pcm = _decode_audio_to_16k_mono(audio_bytes)
+        if pcm is not None:
+            return _pcm_to_wav_bytes(pcm, 16000), False, False
+
+    # Try soundfile directly (supports FLAC/OGG/WAV even without ffmpeg)
+    if clean_ext in {".wav", ".flac", ".ogg"}:
+        pcm = _decode_audio_to_16k_mono(audio_bytes)
+        if pcm is not None:
+            return _pcm_to_wav_bytes(pcm, 16000), False, False
+
+    # Use ffmpeg to convert .mp3 / .webm / .m4a / non-standard containers to 16 kHz mono PCM16 WAV
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        in_path = None
+        out_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=clean_ext, delete=False) as f_in:
+                f_in.write(audio_bytes)
+                in_path = f_in.name
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f_out:
+                out_path = f_out.name
+            subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    in_path,
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    "-acodec",
+                    "pcm_s16le",
+                    out_path,
+                ],
+                check=True,
+                capture_output=True,
+                timeout=30,
+            )
+            wav_bytes = Path(out_path).read_bytes()
+            if wav_bytes:
+                return wav_bytes, False, False
+            return None, False, True
+        except Exception as exc:
+            logger.warning("ffmpeg conversion to 16kHz WAV failed (%s): %s", clean_ext, exc)
+            return None, False, True
+        finally:
+            for p in (in_path, out_path):
+                if p:
+                    try:
+                        os.unlink(p)
+                    except OSError:
+                        pass
+
+    # Fallback to pydub if installed
+    try:
+        from pydub import AudioSegment  # type: ignore
+
+        fmt = clean_ext.lstrip(".")
+        seg = AudioSegment.from_file(io.BytesIO(audio_bytes), format=fmt)
+        seg = seg.set_channels(1).set_frame_rate(16000).set_sample_width(2)
+        out_buf = io.BytesIO()
+        seg.export(out_buf, format="wav")
+        wav_bytes = out_buf.getvalue()
+        if wav_bytes:
+            return wav_bytes, False, False
+    except Exception as exc:
+        logger.info("pydub conversion unavailable/failed (%s): %s", clean_ext, exc)
+
+    return None, clean_ext in {".mp3", ".webm", ".m4a", ".ogg", ".flac"}, False
+
+
 def _get_whisper_model():
     global _WHISPER_MODEL, _WHISPER_FAILED
     if _WHISPER_FAILED:
@@ -279,6 +387,8 @@ def get_speech_service_health(flags: dict[str, Any] | None = None) -> dict[str, 
     whisper_installed = importlib.util.find_spec("whisper") is not None
     sr_installed = importlib.util.find_spec("speech_recognition") is not None
     soundfile_installed = importlib.util.find_spec("soundfile") is not None
+    ffmpeg_installed = shutil.which("ffmpeg") is not None
+    pydub_installed = importlib.util.find_spec("pydub") is not None
     openai_api_configured = bool(os.getenv("OPENAI_API_KEY", "").strip())
 
     if not enabled:
@@ -290,9 +400,9 @@ def get_speech_service_health(flags: dict[str, Any] | None = None) -> dict[str, 
     elif openai_api_configured:
         status = "Ready"
         active_mode = "OpenAI Cloud Whisper API"
-    elif sr_installed and soundfile_installed:
+    elif sr_installed and (ffmpeg_installed or soundfile_installed):
         status = "Ready"
-        active_mode = "SpeechRecognition + Web Speech Fallback"
+        active_mode = "SpeechRecognition + 16kHz WAV Converter" if ffmpeg_installed else "SpeechRecognition + Web Speech Fallback"
     else:
         status = "Degraded"
         active_mode = "Web Speech / Transcript Fallback"
@@ -303,6 +413,8 @@ def get_speech_service_health(flags: dict[str, Any] | None = None) -> dict[str, 
         "whisper_installed": whisper_installed,
         "speech_recognition_installed": sr_installed,
         "soundfile_installed": soundfile_installed,
+        "ffmpeg_installed": ffmpeg_installed,
+        "pydub_installed": pydub_installed,
         "openai_api_configured": openai_api_configured,
     }
 
@@ -314,21 +426,23 @@ def transcribe_audio_bytes(
     allow_local_whisper: bool = True,
 ) -> tuple[str, str]:
     """
-    Transcribe uploaded audio bytes using local Whisper (base), OpenAI Whisper API,
-    SpeechRecognition fallback, or verified client transcript hint when offline STT binaries
-    are absent.
+    Convert uploaded .mp3/.webm/audio to 16 kHz mono WAV when needed, then transcribe via
+    local Whisper (base), OpenAI Whisper API, SpeechRecognition, or verified transcript fallback.
     """
     if not audio_bytes:
         if transcript_hint and transcript_hint.strip():
             return transcript_hint.strip(), "transcript-input"
         raise ValueError("Uploaded audio file is empty.")
 
-    # 1. Local OpenAI Whisper (base)
     ext = Path(filename or "audio.wav").suffix.lower() or ".wav"
-    decoder_missing = False
+    wav_bytes, ffmpeg_missing, conversion_failed = _convert_audio_bytes_to_16k_mono_wav(audio_bytes, ext)
+    transcriber_bytes = wav_bytes or audio_bytes
+    transcriber_filename = f"{Path(filename or 'audio').stem}.wav" if wav_bytes else filename
+
+    # 1. Local OpenAI Whisper (base)
     model = _get_whisper_model() if allow_local_whisper else None
     if model is not None:
-        pcm = _decode_audio_to_16k_mono(audio_bytes)
+        pcm = _decode_audio_to_16k_mono(transcriber_bytes)
         if pcm is not None:
             try:
                 res = model.transcribe(pcm, fp16=False)
@@ -337,52 +451,48 @@ def transcribe_audio_bytes(
                     return txt, "whisper-base"
             except Exception as exc:
                 logger.warning("Whisper PCM transcription failed: %s", exc)
-        else:
-            if shutil.which("ffmpeg") is None:
-                decoder_missing = True
-                logger.warning("Cannot decode %s audio via Whisper: ffmpeg binary not found on PATH.", ext)
-            else:
-                tmp_path = None
-                try:
-                    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-                        tmp.write(audio_bytes)
-                        tmp_path = tmp.name
-                    res = model.transcribe(tmp_path, fp16=False)
-                    txt = str(res.get("text") or "").strip()
-                    if txt:
-                        return txt, "whisper-base"
-                except FileNotFoundError as exc:
-                    decoder_missing = True
-                    logger.warning("Whisper file transcription missing decoder/ffmpeg (%s): %s", ext, exc)
-                except Exception as exc:
-                    logger.warning("Whisper file transcription failed (%s): %s", ext, exc)
-                finally:
-                    if tmp_path:
-                        try:
-                            os.unlink(tmp_path)
-                        except OSError:
-                            pass
+        elif not ffmpeg_missing and not conversion_failed:
+            tmp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+                    tmp.write(audio_bytes)
+                    tmp_path = tmp.name
+                res = model.transcribe(tmp_path, fp16=False)
+                txt = str(res.get("text") or "").strip()
+                if txt:
+                    return txt, "whisper-base"
+            except Exception as exc:
+                logger.warning("Whisper file transcription failed (%s): %s", ext, exc)
+            finally:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
 
     # 2. Cloud OpenAI Whisper API
-    cloud_txt = _transcribe_via_openai_api(audio_bytes, filename)
+    cloud_txt = _transcribe_via_openai_api(transcriber_bytes, transcriber_filename)
     if cloud_txt:
         return cloud_txt, "openai-whisper-api"
 
-    # 3. SpeechRecognition Google Web Speech (WAV PCM)
-    sr_txt = _transcribe_via_speech_recognition(audio_bytes)
+    # 3. SpeechRecognition Google Web Speech (expects PCM WAV)
+    sr_txt = _transcribe_via_speech_recognition(transcriber_bytes)
     if sr_txt:
         return sr_txt, "speechrecognition"
 
-    # 4. Browser Web Speech API live caption hint (for offline / no-ffmpeg environments)
+    # 4. Browser Web Speech API live caption hint
     if transcript_hint and transcript_hint.strip():
         return transcript_hint.strip(), "web-speech-fallback"
 
-    if decoder_missing or (ext in {".mp3", ".webm", ".m4a", ".ogg", ".flac"} and shutil.which("ffmpeg") is None):
+    if ffmpeg_missing:
         raise ValueError(
-            f"Could not decode {ext} audio offline because ffmpeg / an audio decoder is not installed on this server. "
-            "Install ffmpeg, configure OPENAI_API_KEY, enter text in Live Speech Preview, or upload a WAV file."
+            f"ffmpeg is not installed on this server to convert {ext} audio. Please upload a .wav file instead."
+        )
+    if conversion_failed:
+        raise ValueError(
+            f"Could not decode this {ext} audio file into 16 kHz WAV. Please upload a valid .wav, .mp3, or .webm file."
         )
 
     raise ValueError(
-        "Could not transcribe audio offline. Please ensure Whisper/SpeechRecognition is available or provide/speak a clear MP3/WAV recording."
+        "Could not transcribe speech from the uploaded audio. Please speak clearly, upload a clearer .wav/.mp3/.webm recording, or provide Live Speech Preview notes."
     )

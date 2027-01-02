@@ -285,38 +285,55 @@ def evaluate_candidate(candidate: dict[str, Any], job: dict[str, Any]) -> dict[s
     jd_required = normalize_skills(job.get("required_skills") or [])
     jd_preferred = normalize_skills(job.get("preferred_skills") or [])
     cand_skills = _collect_candidate_skills(candidate)
+    has_any_signal = bool(
+        cand_skills
+        or (candidate.get("summary") or "").strip()
+        or candidate.get("experience")
+        or candidate.get("education")
+        or candidate.get("projects")
+        or candidate.get("certifications")
+        or (candidate.get("resume_text") or "").strip()
+        or (isinstance(candidate.get("experience_years"), (int, float)) and candidate["experience_years"] > 0)
+    )
 
     gap = generate_skill_gap(cand_skills, jd_required)
     matched_skills = gap["matched_skills"]
     missing_skills = gap["missing_skills"]
     recommendations = learning_path(missing_skills)
 
-    # Skill score: required skills weighted heavily; preferred skills grant up to +8 bonus capped at 100.
-    if jd_required:
-        base_skill_pct = (len(matched_skills) / len(jd_required)) * 100.0
+    if not has_any_signal:
+        skill_score = 0.0
+        semantic_score = 0.0
+        raw_exp_score = 0.0 if int(job.get("min_experience_years") or 0) > 0 else None
+        raw_edu_score = 0.0 if list(job.get("education_requirements") or []) else None
+        embedding_backend = "none-empty-profile"
     else:
-        base_skill_pct = 100.0 if cand_skills else 50.0
+        # Skill score: required skills weighted heavily; preferred skills grant up to +8 bonus capped at 100.
+        if jd_required:
+            base_skill_pct = (len(matched_skills) / len(jd_required)) * 100.0
+        else:
+            base_skill_pct = 100.0 if cand_skills else 50.0
 
-    pref_bonus = 0.0
-    if jd_preferred:
-        pref_gap = generate_skill_gap(cand_skills, jd_preferred)
-        pref_bonus = (len(pref_gap["matched_skills"]) / len(jd_preferred)) * 8.0
-    skill_score = round(min(100.0, base_skill_pct + pref_bonus), 2)
+        pref_bonus = 0.0
+        if jd_preferred:
+            pref_gap = generate_skill_gap(cand_skills, jd_preferred)
+            pref_bonus = (len(pref_gap["matched_skills"]) / len(jd_preferred)) * 8.0
+        skill_score = round(min(100.0, base_skill_pct + pref_bonus), 2)
 
-    # Semantic similarity score via SentenceTransformer or fallback vector engine.
-    cand_text = _build_candidate_profile_text(candidate, cand_skills)
-    jd_text = job.get("raw_text") or f"{job_role}\nRequired Skills: {', '.join(jd_required)}"
-    raw_semantic_score, embedding_backend = compute_semantic_score(cand_text, jd_text)
+        # Semantic similarity score via SentenceTransformer or fallback vector engine.
+        cand_text = _build_candidate_profile_text(candidate, cand_skills)
+        jd_text = job.get("raw_text") or f"{job_role}\nRequired Skills: {', '.join(jd_required)}"
+        raw_semantic_score, embedding_backend = compute_semantic_score(cand_text, jd_text)
 
-    # Blend raw vector similarity with normalized concept overlap so strong synonym profiles stay well-calibrated.
-    if jd_required and matched_skills:
-        concept_alignment = (len(matched_skills) / len(jd_required)) * 100.0
-        semantic_score = round(min(100.0, 0.65 * raw_semantic_score + 0.35 * concept_alignment), 2)
-    else:
-        semantic_score = round(raw_semantic_score, 2)
+        # Blend raw vector similarity with normalized concept overlap so strong synonym profiles stay well-calibrated.
+        if jd_required and matched_skills:
+            concept_alignment = (len(matched_skills) / len(jd_required)) * 100.0
+            semantic_score = round(min(100.0, 0.65 * raw_semantic_score + 0.35 * concept_alignment), 2)
+        else:
+            semantic_score = round(raw_semantic_score, 2)
 
-    raw_exp_score = _experience_score(candidate, int(job.get("min_experience_years") or 0))
-    raw_edu_score = _education_score(candidate, list(job.get("education_requirements") or []))
+        raw_exp_score = _experience_score(candidate, int(job.get("min_experience_years") or 0))
+        raw_edu_score = _education_score(candidate, list(job.get("education_requirements") or []))
 
     # Dynamically redistribute weights when JD experience or education is unspecified.
     w_skill = 0.50

@@ -80,7 +80,7 @@
         `;
 
       return `
-        <div class="entry-card" style="background:#FFFFFF">
+        <div class="entry-card" id="candSimCard-${q.id}" style="background:#FFFFFF">
           <div class="entry-head">
             <div>
               <strong>Q${q.id}. ${escapeHtml(q.question)}</strong>
@@ -134,6 +134,8 @@
           });
           answeredSet.add(qid);
           updateProgress();
+          const cardEl = document.getElementById(`candSimCard-${qid}`);
+          if (cardEl) cardEl.style.borderColor = '';
           const ev = res.evaluation || {};
           const badge = document.getElementById(`candSimScore-${qid}`);
           const fbEl = document.getElementById(`candSimFb-${qid}`);
@@ -299,6 +301,33 @@
 
   document.getElementById('candSimCompleteBtn')?.addEventListener('click', async () => {
     if (!activeSession) return;
+    const allQuestions = Array.isArray(activeSession.questions) ? activeSession.questions : [];
+    const pendingQuestions = allQuestions.filter(q => !answeredSet.has(Number(q.id)));
+    if (pendingQuestions.length > 0) {
+      const wrap = document.getElementById('candSimQuestionsWrap');
+      const unsubmittedDrafts = [];
+      pendingQuestions.forEach(q => {
+        const qid = Number(q.id);
+        const cardEl = document.getElementById(`candSimCard-${qid}`);
+        if (cardEl) cardEl.style.borderColor = '#F59E0B';
+        const isMcq = q.question_type === 'mcq';
+        const hasDraft = isMcq
+          ? Boolean(wrap?.querySelector(`input[name="candSimMcq-${qid}"]:checked`))
+          : Boolean(document.getElementById(`candSimAns-${qid}`)?.value?.trim());
+        if (hasDraft) unsubmittedDrafts.push(`Q${qid}`);
+      });
+
+      const firstCard = document.getElementById(`candSimCard-${Number(pendingQuestions[0].id)}`);
+      firstCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+      const pendingLabels = pendingQuestions.map(q => `Q${q.id}`).join(', ');
+      const msg = unsubmittedDrafts.length
+        ? `Please click "Submit Answer" for ${unsubmittedDrafts.join(', ')} (and complete ${pendingLabels}) before finalizing—unsubmitted answers are not scored.`
+        : `Please answer and click "Submit Answer" for all questions (${pendingLabels}) before viewing your final report.`;
+      setMsg('candSimCompleteStatus', msg, true);
+      return;
+    }
+
     const btn = document.getElementById('candSimCompleteBtn');
     btn.disabled = true;
     btn.textContent = 'Generating Report…';

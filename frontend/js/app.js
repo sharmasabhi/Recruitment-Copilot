@@ -194,10 +194,15 @@ async function loadDashboard() {
   }
 
   const c = data.counts || {};
-  const totalItems = (c.skills || 0) + (c.education || 0) + (c.experience || 0) + (c.projects || 0) + (c.certifications || 0);
+  const skillsCnt = Number(c.skills || 0);
+  const eduCnt = Number(c.education || 0);
+  const expCnt = Number(c.experience || 0);
+  const projCnt = Number(c.projects || 0);
+  const certCnt = Number(c.certifications || 0);
+  const totalItems = skillsCnt + eduCnt + expCnt + projCnt + certCnt;
   document.getElementById('dashSavedCount').textContent = String(totalItems);
   document.getElementById('dashSavedBreakdown').textContent =
-    `${c.skills || 0} skills · ${c.education || 0} education · ${c.experience || 0} experience · ${c.projects || 0} projects`;
+    `${skillsCnt} skills · ${eduCnt} education · ${expCnt} experience · ${projCnt} projects · ${certCnt} certifications`;
 
   const actWrap = document.getElementById('dashActivityContainer');
   actWrap.innerHTML = '';
@@ -205,15 +210,11 @@ async function loadDashboard() {
   if (!activity.length) {
     const empty = document.createElement('div');
     empty.className = 'empty-state';
+    empty.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:140px;padding:24px;gap:8px';
     empty.innerHTML = `
-      <h3>No recent activity yet</h3>
-      <p>Upload your resume or complete your profile details to get started.</p>
+      <h3 style="margin:0">No recent activity yet</h3>
+      <p style="margin:0 auto;max-width:460px;text-align:center">Upload your resume or complete your profile details to get started.</p>
     `;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = 'Upload Resume';
-    btn.addEventListener('click', () => navigateTo('resume'));
-    empty.appendChild(btn);
     actWrap.appendChild(empty);
   } else {
     const list = document.createElement('div');

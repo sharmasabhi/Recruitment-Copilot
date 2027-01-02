@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.auth import get_current_user, require_hr_or_admin
 from app.db import get_db_connection
-from app.m4_store import ensure_milestone4_tables, get_feature_flags
+from app.m4_store import ensure_milestone4_tables, get_feature_flags, log_candidate_activity
 from app.routes.matching import get_cached_candidate_score
 from voice_screener import (
     DEFAULT_VOICE_KEYWORDS,
@@ -383,6 +383,15 @@ async def screen_voice_candidate(
                     """,
                     (float(eval_res["voice_score"]), eval_res["transcript"], float(final_score), clean_email),
                 )
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=resolved_cid,
+                candidate_name=clean_name,
+                candidate_email=clean_email,
+                event_type="voice_completed",
+                action_label="Voice Screening",
+                description=f"Completed voice screening for {role} ({eval_res['voice_score']:.1f}%)",
+            )
         conn.commit()
 
     return {
@@ -419,20 +428,27 @@ def list_voice_screenings(
             cur.execute(
                 """
                 SELECT v.id::text AS id, v.candidate_id::text AS candidate_id,
-                       v.candidate_name, v.candidate_email, v.job_role,
-                       v.expected_keywords, v.matched_keywords, v.missing_keywords,
-                       v.transcript, v.word_count,
+                       COALESCE(NULLIF(TRIM(v.candidate_name), ''), u.full_name, 'Candidate') AS candidate_name,
+                       COALESCE(NULLIF(TRIM(v.candidate_email), ''), u.email, '') AS candidate_email,
+                       v.job_role,
+                       v.job_role AS role,
+                       COALESCE(v.expected_keywords, '[]'::jsonb) AS expected_keywords,
+                       COALESCE(v.matched_keywords, '[]'::jsonb) AS matched_keywords,
+                       COALESCE(v.missing_keywords, '[]'::jsonb) AS missing_keywords,
+                       COALESCE(v.transcript, '') AS transcript,
+                       COALESCE(v.word_count, 0) AS word_count,
                        v.fluency_bonus::float AS fluency_bonus,
                        v.voice_score::float AS voice_score,
                        v.resume_score::float AS resume_score,
                        v.final_score::float AS final_score,
-                       v.engine, v.created_at,
-                       NOT EXISTS (
-                           SELECT 1 FROM public.users u
-                           WHERE u.id = v.candidate_id
-                              OR (COALESCE(v.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(v.candidate_email))
-                       ) AS is_orphaned
+                       v.engine,
+                       NULL::text AS audio_url,
+                       v.created_at,
+                       (u.id IS NULL) AS is_orphaned
                 FROM public.voice_screenings v
+                LEFT JOIN public.users u
+                  ON u.id = v.candidate_id
+                  OR (COALESCE(v.candidate_email, '') <> '' AND LOWER(u.email) = LOWER(v.candidate_email))
                 ORDER BY v.created_at DESC
                 LIMIT %s
                 """,

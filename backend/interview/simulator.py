@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 from app.db import get_db_connection
+from app.m4_store import log_candidate_activity
 from ats.sync import (
     normalize_ats_provider,
     push_interview_status_to_ats,
@@ -360,6 +361,15 @@ def complete_session(
                 ),
             )
             saved = cur.fetchone()
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=_validate_uuid(session.get("candidate_id")),
+                candidate_name=report_draft["Candidate"],
+                candidate_email=report_draft["candidate_email"],
+                event_type="interview_completed",
+                action_label="Interview Completed",
+                description=f"Completed {report_draft['Job Role']} interview ({report_draft['Overall Score']:.1f}% · {report_draft['Recommendation']})",
+            )
         conn.commit()
 
     report_draft["report_id"] = saved["id"] if saved else ""

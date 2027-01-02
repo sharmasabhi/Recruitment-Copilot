@@ -235,7 +235,7 @@
       setText('hrStatSatisfaction', fbCnt ? `${Number(satPct).toFixed(1)}%` : '—');
       setText('hrStatSatisfactionSub', fbCnt ? `${fbCnt} UAT rating${fbCnt === 1 ? '' : 's'} (target ≥85%)` : 'No UAT ratings yet');
 
-      renderRecentCandidates(overview.recent_candidates || []);
+      renderRecentCandidateActivity(overview.recent_candidate_activity || []);
       renderRecentAtsTimeline(logs, overview.recent_resume_activity || []);
     } catch (err) {
       console.error('HR dashboard load failed:', err);
@@ -243,44 +243,40 @@
   }
   window.loadOverview = loadHrDashboard;
 
-  function renderRecentCandidates(list) {
-    const tbody = document.getElementById('hrRecentCandidatesTbody');
-    if (!tbody) return;
+  function candidateActivityBadgeClass(eventType) {
+    const t = String(eventType || '').toLowerCase();
+    if (t === 'account_created') return 'badge-ok';
+    if (t === 'account_deleted') return 'badge-err';
+    if (t === 'resume_uploaded' || t === 'profile_updated') return 'badge-admin';
+    if (t === 'voice_completed' || t === 'interview_completed') return 'badge-ok';
+    return 'badge-muted';
+  }
+
+  function renderRecentCandidateActivity(events) {
+    const container = document.getElementById('hrRecentCandidateActivity');
+    if (!container) return;
+    const list = Array.isArray(events) ? events.slice(0, 8) : [];
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--text-muted)">No candidates registered yet.</td></tr>`;
+      container.innerHTML = `<div class="empty-state" style="padding:24px"><p style="margin:0">No recent candidate activity yet.</p></div>`;
       return;
     }
-    tbody.innerHTML = list.map(c => {
-      const initials = getInitials(c.full_name, c.email);
-      const skillChips = (c.skills || []).slice(0, 3).map(sk => `<span class="chip" style="padding:2px 8px;font-size:11px">${escapeHtml(sk)}</span>`).join('');
-      const extraCount = (c.skills || []).length > 3 ? `<span class="score-pill" style="margin:0">+${c.skills.length - 3}</span>` : '';
+    container.innerHTML = list.map(ev => {
+      const badgeCls = candidateActivityBadgeClass(ev.event_type);
+      const nameStr = escapeHtml(ev.candidate_name || 'Candidate');
+      const emailStr = ev.candidate_email ? ` · <span style="font-size:12px;font-weight:500;color:var(--text-muted)">${escapeHtml(ev.candidate_email)}</span>` : '';
       return `
-        <tr>
-          <td>
-            <div style="display:flex;align-items:center;gap:10px">
-              <div class="avatar" style="width:32px;height:32px;font-size:11.5px">${escapeHtml(initials)}</div>
-              <div>
-                <strong>${escapeHtml(c.full_name || '—')}</strong>
-                <div style="font-size:12px;color:var(--text-muted)">${escapeHtml(c.email)}</div>
-              </div>
-            </div>
-          </td>
-          <td>
-            <div class="chip-group" style="margin:0;gap:4px">
-              ${skillChips || `<span style="color:var(--text-muted);font-size:12px">—</span>`}${extraCount}
-            </div>
-          </td>
-          <td>${resumeBadge(c.resume_status)}</td>
-          <td style="text-align:right">
-            <button type="button" class="btn btn-sm btn-secondary" data-inspect-id="${escapeHtml(c.id)}">Inspect Profile</button>
-          </td>
-        </tr>
+        <div class="activity-item">
+          <div style="min-width:0">
+            <strong style="display:block;font-size:13.5px">${nameStr}${emailStr}</strong>
+            <div style="font-size:12.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(ev.description || ev.action_label || 'Activity')}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+            <span>${formatDateTime(ev.created_at)}</span>
+            <span class="badge ${badgeCls}">${escapeHtml(ev.action_label || 'Activity')}</span>
+          </div>
+        </div>
       `;
     }).join('');
-
-    tbody.querySelectorAll('button[data-inspect-id]').forEach(btn => {
-      btn.addEventListener('click', () => openCandidateModal(btn.dataset.inspectId));
-    });
   }
 
   let cachedDashboardLogs = [];
@@ -946,6 +942,101 @@ PyTorch, FastAPI, Kubernetes`;
     }
   });
 
+  function highlightKeywordsInTranscript(transcript, keywords) {
+    const raw = String(transcript || '').trim();
+    if (!raw) {
+      return '<span style="color:var(--text-muted)">No transcript recorded for this voice screening.</span>';
+    }
+    const cleanKeywords = Array.from(new Set(
+      (Array.isArray(keywords) ? keywords : [])
+        .map(k => String(k || '').trim())
+        .filter(Boolean)
+    )).sort((a, b) => b.length - a.length);
+
+    if (!cleanKeywords.length) {
+      return escapeHtml(raw);
+    }
+
+    const escapedTerms = cleanKeywords.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const regex = new RegExp(`(?<![A-Za-z0-9_])(${escapedTerms.join('|')})(?![A-Za-z0-9_])`, 'gi');
+
+    let out = '';
+    let lastIdx = 0;
+    let match;
+    while ((match = regex.exec(raw)) !== null) {
+      if (match.index > lastIdx) {
+        out += escapeHtml(raw.slice(lastIdx, match.index));
+      }
+      out += `<mark style="background:#DCFCE7;color:#14532D;padding:1px 4px;border-radius:4px;font-weight:600">${escapeHtml(match[0])}</mark>`;
+      lastIdx = regex.lastIndex;
+    }
+    if (lastIdx < raw.length) {
+      out += escapeHtml(raw.slice(lastIdx));
+    }
+    return out;
+  }
+
+  function openVoiceReportDrawer(screeningId) {
+    const rec = cachedVoiceScreenings.find(item => String(item.id) === String(screeningId));
+    if (!rec || !skillGapModal || !skillGapModalTitle || !skillGapModalBody) return;
+
+    skillGapModal.hidden = false;
+    const candidateName = rec.candidate_name || 'Candidate';
+    const roleName = rec.role || rec.job_role || '—';
+    const matched = Array.isArray(rec.matched_keywords) ? rec.matched_keywords : [];
+    const wordCount = Number(rec.word_count || 0);
+    const voiceScore = Number(rec.voice_score || 0).toFixed(1);
+    const resumeScore = Number(rec.resume_score || 0).toFixed(1);
+    const finalScore = Number(rec.final_score || 0).toFixed(1);
+
+    skillGapModalTitle.textContent = `${candidateName} · Voice Screening Report`;
+    skillGapModalBody.innerHTML = `
+      <div class="detail-info-grid">
+        <div class="detail-info-item"><span>Role &amp; Date</span><strong>${escapeHtml(roleName)} · ${formatDateTime(rec.created_at)}</strong></div>
+        <div class="detail-info-item"><span>Candidate &amp; Words</span><strong class="mono">${escapeHtml(rec.candidate_email || 'No email')} · ${wordCount} words</strong></div>
+      </div>
+
+      <div style="margin-bottom:14px;display:flex;flex-wrap:wrap;gap:6px">
+        <span class="metric-pill pill-sem">VOICE SCORE: ${voiceScore}%</span>
+        <span class="metric-pill pill-skill">RESUME SCORE: ${resumeScore}%</span>
+        <span class="metric-pill pill-slate">FINAL SCORE: ${finalScore}%</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Matched Keywords (${matched.length})</h3></div>
+        ${matched.length
+          ? `<div class="chip-group">${matched.map(k => `<span class="skill-tag-match">&#x2713; ${escapeHtml(k)}</span>`).join('')}</div>`
+          : `<p style="font-size:13px;color:#64748B;margin:0">No expected keywords detected in transcript.</p>`}
+      </div>
+
+      ${rec.audio_url
+        ? `<div class="card">
+            <div class="card-head"><h3>Audio Recording</h3></div>
+            <audio controls preload="metadata" src="${escapeHtml(rec.audio_url)}" style="width:100%"></audio>
+          </div>`
+        : ''}
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Full Transcript / Script</h3>
+          <span class="badge badge-muted mono">${wordCount} words</span>
+        </div>
+        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:14px 16px;font-size:13.5px;line-height:1.65;color:#0F172A;white-space:pre-wrap">${highlightKeywordsInTranscript(rec.transcript, matched)}</div>
+      </div>
+
+      <div style="position:sticky;bottom:-20px;background:#FFFFFF;border-top:1px solid var(--border);padding:14px 22px;margin:16px -22px -20px;display:flex;gap:10px;justify-content:flex-end;z-index:2">
+        <button type="button" class="btn-secondary btn-sm" id="printVoiceReportBtn">Print Report</button>
+        <button type="button" class="btn btn-sm" id="downloadVoiceReportBtn">Download JSON</button>
+      </div>
+    `;
+
+    document.getElementById('printVoiceReportBtn')?.addEventListener('click', () => window.print());
+    document.getElementById('downloadVoiceReportBtn')?.addEventListener('click', () => {
+      const slug = candidateName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      downloadJsonFile(`voice-report-${slug}.json`, rec);
+    });
+  }
+
   function renderVoiceScreeningsTable(rows) {
     cachedVoiceScreenings = Array.isArray(rows) ? rows : [];
     const tbody = document.getElementById('voiceScreeningsTbody');
@@ -957,7 +1048,7 @@ PyTorch, FastAPI, Kubernetes`;
       const msg = hiddenCnt > 0
         ? `No active candidate voice screenings (${hiddenCnt} deleted-candidate record${hiddenCnt === 1 ? '' : 's'} hidden).`
         : 'No voice screenings recorded yet.';
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">${escapeHtml(msg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted)">${escapeHtml(msg)}</td></tr>`;
       return;
     }
     tbody.innerHTML = list.map(r => {
@@ -968,16 +1059,23 @@ PyTorch, FastAPI, Kubernetes`;
       return `
         <tr>
           <td><strong>${escapeHtml(r.candidate_name || 'Candidate')}</strong>${orphanTag}<div style="font-size:12px;color:var(--text-muted)">${escapeHtml(r.candidate_email || '—')}</div></td>
-          <td>${escapeHtml(r.job_role || '—')}</td>
+          <td>${escapeHtml(r.role || r.job_role || '—')}</td>
           <td class="mono">${r.word_count}</td>
           <td class="mono"><strong>${Number(r.voice_score || 0).toFixed(1)}%</strong></td>
           <td class="mono">${Number(r.resume_score || 0).toFixed(1)}%</td>
           <td class="mono" style="color:var(--primary);font-weight:700">${Number(r.final_score || 0).toFixed(1)}%</td>
           <td><div class="chip-group" style="margin:0;gap:4px">${matched || '<span style="font-size:12px;color:var(--text-muted)">—</span>'}</div></td>
           <td style="font-size:12px;color:var(--text-muted);white-space:nowrap">${formatDateTime(r.created_at)}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button type="button" class="lb-action-btn" data-open-voice-report="${escapeHtml(r.id)}" style="width:auto;height:34px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;font-size:12.5px;white-space:nowrap">View Voice Report</button>
+          </td>
         </tr>
       `;
     }).join('');
+
+    tbody.querySelectorAll('button[data-open-voice-report]').forEach(btn => {
+      btn.addEventListener('click', () => openVoiceReportDrawer(btn.dataset.openVoiceReport));
+    });
   }
 
   // ── 5. CANDIDATE VOICE SCREENINGS (REVIEW-ONLY DASHBOARD) ───────────────────
@@ -993,7 +1091,7 @@ PyTorch, FastAPI, Kubernetes`;
       const data = await apiFetch(`/api/voice/screenings?t=${Date.now()}`, { cache: 'no-store' });
       renderVoiceScreeningsTable(data.screenings || []);
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--danger)">Failed to load voice screenings.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--danger)">Failed to load voice screenings.</td></tr>`;
     } finally {
       if (refreshBtn) {
         refreshBtn.disabled = false;
@@ -1070,16 +1168,89 @@ PyTorch, FastAPI, Kubernetes`;
 
       const roleTbody = document.getElementById('anRoleDiffTbody');
       if (roleTbody) {
-        roleTbody.innerHTML = !roleDiffRows.length
-          ? `<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--text-muted)">No completed interviews recorded yet.</td></tr>`
-          : roleDiffRows.map(r => `
-            <tr>
-              <td><strong>${escapeHtml(r.role)}</strong><div><span class="badge badge-muted" style="margin-top:3px">${escapeHtml(r.difficulty)}</span></div></td>
-              <td class="mono">${r.count}</td>
-              <td class="mono" style="font-weight:700;color:${r.avg_score >= 70 ? '#15803D' : '#B45309'}">${Number(r.avg_score).toFixed(1)}%</td>
-              <td><span class="badge badge-ok">${r.selected_count} Sel</span> <span class="badge badge-warn">${r.hold_count} Hold</span></td>
-            </tr>
-          `).join('');
+        if (!roleDiffRows.length) {
+          roleTbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted)">No completed interviews recorded yet.</td></tr>`;
+        } else {
+          roleTbody.innerHTML = roleDiffRows.map((r, idx) => {
+            const candidates = Array.isArray(r.candidates) ? r.candidates : [];
+            const top = r.top_candidate || candidates[0] || null;
+            let candidateHtml = '<span style="color:var(--text-muted);font-size:12.5px">—</span>';
+
+            if (Number(r.count) === 1 && top) {
+              candidateHtml = top.email
+                ? `<a href="mailto:${escapeHtml(top.email)}" style="color:#2563EB;text-decoration:none;font-weight:500;font-size:13px">${escapeHtml(top.email)}</a>`
+                : `<span style="color:var(--text-muted);font-size:12.5px">—</span>`;
+            } else if (candidates.length > 0 && top) {
+              const topMailHtml = top.email
+                ? `<a href="mailto:${escapeHtml(top.email)}" style="color:#2563EB;text-decoration:none;font-weight:500;font-size:13px">${escapeHtml(top.email)}</a>`
+                : `<span style="color:var(--text-muted);font-size:12.5px">—</span>`;
+              candidateHtml = `
+                <div style="font-size:13px;line-height:1.45">
+                  <div>${topMailHtml}</div>
+                  <div style="margin-top:4px">
+                    <button type="button" class="btn-secondary btn-sm role-diff-expand-btn" data-role-diff-idx="${idx}" data-count="${candidates.length}" aria-expanded="false" style="padding:2px 8px;font-size:11.5px">View all (${candidates.length})</button>
+                  </div>
+                </div>`;
+            }
+
+            const isSelectedOutcome = Number(r.selected_count || 0) > 0 && Number(r.selected_count || 0) >= Number(r.hold_count || 0);
+            const outcomeBadgeHtml = isSelectedOutcome
+              ? '<span class="badge badge-ok">Sel</span>'
+              : '<span class="badge badge-warn">Hold</span>';
+
+            const detailRowsHtml = candidates.length > 1
+              ? `<tr id="anRoleDiffDetail-${idx}" hidden style="background:#F8FAFC">
+                  <td colspan="5" style="padding:10px 14px;border-top:1px dashed #E2E8F0">
+                    <div style="display:flex;flex-direction:column;gap:6px">
+                      ${candidates.map((c, cIdx) => {
+                        const isCandSel = c.outcome === 'Selected';
+                        const badgeCls = isCandSel ? 'badge-ok' : 'badge-warn';
+                        const badgeText = isCandSel ? 'Sel' : 'Hold';
+                        const cMail = c.email
+                          ? `<a href="mailto:${escapeHtml(c.email)}" style="color:#2563EB;text-decoration:none">${escapeHtml(c.email)}</a>`
+                          : `<span style="color:var(--text-muted)">—</span>`;
+                        return `
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12.5px;padding:4px 8px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:6px">
+                            <div>
+                              <span class="mono" style="color:#64748B;margin-right:6px">#${cIdx + 1}</span>
+                              ${cMail}
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px">
+                              <span class="mono" style="font-weight:700;color:${Number(c.score || 0) >= 70 ? '#15803D' : '#B45309'}">${Number(c.score || 0).toFixed(1)}%</span>
+                              <span class="badge ${badgeCls}">${badgeText}</span>
+                            </div>
+                          </div>`;
+                      }).join('')}
+                    </div>
+                  </td>
+                </tr>`
+              : '';
+
+            return `
+              <tr>
+                <td><strong>${escapeHtml(r.role)}</strong><div><span class="badge badge-muted" style="margin-top:3px">${escapeHtml(r.difficulty)}</span></div></td>
+                <td>${candidateHtml}</td>
+                <td class="mono">${r.count}</td>
+                <td class="mono" style="font-weight:700;color:${r.avg_score >= 70 ? '#15803D' : '#B45309'}">${Number(r.avg_score).toFixed(1)}%</td>
+                <td>${outcomeBadgeHtml}</td>
+              </tr>
+              ${detailRowsHtml}`;
+          }).join('');
+
+          roleTbody.querySelectorAll('.role-diff-expand-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const idx = btn.getAttribute('data-role-diff-idx');
+              const count = btn.getAttribute('data-count') || '';
+              const detailRow = document.getElementById(`anRoleDiffDetail-${idx}`);
+              if (!detailRow) return;
+              const isHidden = detailRow.hidden;
+              detailRow.hidden = !isHidden;
+              detailRow.style.display = isHidden ? 'table-row' : 'none';
+              btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+              btn.textContent = isHidden ? 'Hide list' : `View all (${count})`;
+            });
+          });
+        }
       }
 
       const atsTbody = document.getElementById('anAtsConnectorTbody');

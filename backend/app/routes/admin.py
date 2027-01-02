@@ -17,7 +17,13 @@ from pydantic import BaseModel, Field
 from app.auth import require_admin, require_hr_manager, require_hr_or_admin
 from app.candidate_data import fetch_all_hydrated_candidates, fetch_hydrated_candidate_detail
 from app.db import get_db_connection
-from app.m4_store import ensure_milestone4_tables, get_feature_flags, update_feature_flags
+from app.m4_store import (
+    ensure_milestone4_tables,
+    fetch_recent_candidate_activity,
+    get_feature_flags,
+    log_candidate_activity,
+    update_feature_flags,
+)
 from app.parser.extract import parse_text
 from app.routes.matching import (
     get_active_job,
@@ -200,8 +206,17 @@ def admin_overview(admin_user: dict = Depends(require_hr_or_admin)):
             "service_health_status": "Healthy" if speech_health["status"] != "Degraded" else "Degraded",
         },
         "recent_candidates": recent_candidates,
+        "recent_candidate_activity": fetch_recent_candidate_activity(limit=8),
         "recent_resume_activity": recent_resume_activity,
     }
+
+
+@router.get("/candidate-activity")
+def list_candidate_activity(
+    limit: int = Query(default=8, ge=1, le=50),
+    _hr_or_admin: dict = Depends(require_hr_or_admin),
+):
+    return {"events": fetch_recent_candidate_activity(limit=limit)}
 
 
 @router.get("/candidates")
@@ -368,7 +383,7 @@ def delete_candidate(candidate_id: str, hr_user: dict = Depends(require_hr_manag
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id::text AS id, email, role FROM public.users WHERE id = %s::uuid",
+                "SELECT id::text AS id, full_name, email, role FROM public.users WHERE id = %s::uuid",
                 (parsed_uuid,),
             )
             target = cur.fetchone()
@@ -379,6 +394,15 @@ def delete_candidate(candidate_id: str, hr_user: dict = Depends(require_hr_manag
                 raise HTTPException(status_code=403, detail="Privileged accounts cannot be deleted.")
 
             file_paths = _cascade_delete_candidate_in_tx(cur, parsed_uuid)
+            log_candidate_activity(
+                cur=cur,
+                candidate_id=None,
+                candidate_name=target.get("full_name") or "",
+                candidate_email=target.get("email") or "",
+                event_type="account_deleted",
+                action_label="Deleted",
+                description="Deleted account",
+            )
         conn.commit()
 
     _cleanup_uploaded_files(file_paths)
@@ -432,7 +456,7 @@ def delete_interview_report(
                 try:
                     valid_cid = str(uuid.UUID(str(lookup_cid)))
                     cur.execute(
-                        "SELECT id::text AS id, email, role FROM public.users WHERE id = %s::uuid",
+                        "SELECT id::text AS id, full_name, email, role FROM public.users WHERE id = %s::uuid",
                         (valid_cid,),
                     )
                     target = cur.fetchone()
@@ -441,7 +465,7 @@ def delete_interview_report(
 
             if not target and lookup_email and lookup_email != "admin@resume.com":
                 cur.execute(
-                    "SELECT id::text AS id, email, role FROM public.users WHERE LOWER(email) = %s",
+                    "SELECT id::text AS id, full_name, email, role FROM public.users WHERE LOWER(email) = %s",
                     (lookup_email,),
                 )
                 target = cur.fetchone()
@@ -460,6 +484,15 @@ def delete_interview_report(
                 if not is_admin_target:
                     deleted_candidate_id = str(target["id"])
                     file_paths = _cascade_delete_candidate_in_tx(cur, deleted_candidate_id)
+                    log_candidate_activity(
+                        cur=cur,
+                        candidate_id=None,
+                        candidate_name=target.get("full_name") or "",
+                        candidate_email=target.get("email") or "",
+                        event_type="account_deleted",
+                        action_label="Deleted",
+                        description="Deleted account",
+                    )
         conn.commit()
 
     if deleted_candidate_id:
@@ -551,6 +584,45 @@ def admin_analytics(_hr_user: dict = Depends(require_hr_manager)):
             cur.execute(
                 """
                 SELECT
+                    COALESCE(ir.candidate_id::text, u.id::text) AS candidate_id,
+                    COALESCE(NULLIF(TRIM(ir.candidate_name), ''), u.full_name, 'Candidate') AS name,
+                    COALESCE(NULLIF(TRIM(ir.candidate_email), ''), u.email, '') AS email,
+                    ir.job_role AS role,
+                    COALESCE(NULLIF(ir.difficulty, ''), 'Medium') AS difficulty,
+                    ROUND(ir.overall_score, 1) AS score,
+                    COALESCE(ir.recommendation, '') AS recommendation
+                FROM public.interview_reports ir
+                LEFT JOIN public.users u
+                  ON u.id = ir.candidate_id
+                  OR (ir.candidate_id IS NULL AND NULLIF(LOWER(TRIM(ir.candidate_email)), '') = LOWER(u.email))
+                ORDER BY ir.overall_score DESC, ir.created_at DESC
+                """
+            )
+            candidates_by_group: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for cand_row in cur.fetchall():
+                c_score = float(cand_row.get("score") or 0)
+                rec_lower = (cand_row.get("recommendation") or "").strip().lower()
+                if "reject" in rec_lower:
+                    outcome = "Rejected"
+                elif c_score >= 70.0 or rec_lower in {"strong hire", "hire", "selected"}:
+                    outcome = "Selected"
+                else:
+                    outcome = "Hold"
+
+                key = (cand_row["role"], cand_row["difficulty"])
+                candidates_by_group.setdefault(key, []).append(
+                    {
+                        "candidate_id": cand_row.get("candidate_id"),
+                        "name": (cand_row.get("name") or "").strip() or "Candidate",
+                        "email": (cand_row.get("email") or "").strip(),
+                        "score": c_score,
+                        "outcome": outcome,
+                    }
+                )
+
+            cur.execute(
+                """
+                SELECT
                     job_role AS role,
                     COALESCE(NULLIF(difficulty, ''), 'Medium') AS difficulty,
                     COUNT(*) AS count,
@@ -565,20 +637,33 @@ def admin_analytics(_hr_user: dict = Depends(require_hr_manager)):
                 ORDER BY COUNT(*) DESC, avg_score DESC
                 """
             )
-            by_role_diff = [
-                {
-                    "role": r["role"],
-                    "difficulty": r["difficulty"],
-                    "count": int(r["count"] or 0),
-                    "avg_score": float(r["avg_score"] or 0),
-                    "avg_technical": float(r["avg_technical"] or 0),
-                    "avg_clarity": float(r["avg_clarity"] or 0),
-                    "avg_completeness": float(r["avg_completeness"] or 0),
-                    "selected_count": int(r["selected_count"] or 0),
-                    "hold_count": int(r["hold_count"] or 0),
-                }
-                for r in cur.fetchall()
-            ]
+            by_role_diff = []
+            for r in cur.fetchall():
+                group_candidates = candidates_by_group.get((r["role"], r["difficulty"]), [])
+                top_cand = group_candidates[0] if group_candidates else None
+                by_role_diff.append(
+                    {
+                        "role": r["role"],
+                        "difficulty": r["difficulty"],
+                        "count": int(r["count"] or 0),
+                        "avg_score": float(r["avg_score"] or 0),
+                        "avg_technical": float(r["avg_technical"] or 0),
+                        "avg_clarity": float(r["avg_clarity"] or 0),
+                        "avg_completeness": float(r["avg_completeness"] or 0),
+                        "selected_count": int(r["selected_count"] or 0),
+                        "hold_count": int(r["hold_count"] or 0),
+                        "candidates": group_candidates,
+                        "top_candidate": (
+                            {
+                                "name": top_cand["name"],
+                                "email": top_cand["email"],
+                                "score": top_cand["score"],
+                            }
+                            if top_cand
+                            else None
+                        ),
+                    }
+                )
 
             cur.execute(
                 """

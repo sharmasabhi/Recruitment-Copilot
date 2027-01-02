@@ -1,13 +1,29 @@
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import hashlib
+import json
+import logging
 import os
+from pathlib import Path
 import re
 import secrets
+import smtplib
+import urllib.request
 import uuid
 import bcrypt
+from dotenv import load_dotenv
 from fastapi import Depends, Header, HTTPException
 import jwt
 import psycopg.errors
 from app.db import get_db_connection
+
+_APP_DIR = Path(__file__).resolve().parent
+_BACKEND_DIR = _APP_DIR.parent
+_ROOT_DIR = _BACKEND_DIR.parent
+load_dotenv(_ROOT_DIR / ".env", override=False)
+load_dotenv(_BACKEND_DIR / ".env", override=False)
+
+logger = logging.getLogger(__name__)
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 EMAIL_DOMAIN_TYPOS: dict[str, str] = {
@@ -199,6 +215,16 @@ def create_candidate_user(full_name: str, email: str, password: str) -> dict:
     except psycopg.errors.UniqueViolation as exc:
         raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
 
+    from app.m4_store import log_candidate_activity
+    log_candidate_activity(
+        candidate_id=str(user["id"]),
+        candidate_name=clean_name,
+        candidate_email=clean_email,
+        event_type="account_created",
+        action_label="Created",
+        description="Created candidate account",
+    )
+
     return get_user_by_id(user["id"]) or user
 
 
@@ -266,6 +292,217 @@ def change_user_password(user_id: str, current_password: str, new_password: str)
             cur.execute(
                 "UPDATE public.users SET password_hash = %s WHERE id = %s::uuid",
                 (new_hash, user_id),
+            )
+        conn.commit()
+
+
+def _is_dev_reset_mode() -> bool:
+    env = (os.getenv("APP_ENV") or "development").strip().lower()
+    return env not in {"prod", "production"}
+
+
+def _smtp_is_configured() -> bool:
+    smtp_user = (os.getenv("SMTP_USER") or "").strip()
+    smtp_pass = (os.getenv("SMTP_PASS") or os.getenv("SMTP_PASSWORD") or "").strip()
+    return bool(smtp_user or smtp_pass)
+
+
+def _send_password_reset_email(recipient_email: str, full_name: str, reset_token: str) -> bool:
+    """Send 15-minute reset code via Gmail/SMTP when configured, or Resend if set."""
+    subject = "Recruitment Copilot - Password Reset Code"
+    greeting = f"Hi {full_name}," if full_name else "Hi,"
+    body = (
+        f"{greeting}\n\n"
+        f"Use this password reset code within 15 minutes:\n\n"
+        f"    {reset_token}\n\n"
+        f"If you did not request a password reset, you can safely ignore this email."
+    )
+
+    smtp_user = (os.getenv("SMTP_USER") or "").strip()
+    smtp_pass = (os.getenv("SMTP_PASS") or os.getenv("SMTP_PASSWORD") or "").strip()
+    if smtp_user or smtp_pass:
+        if not smtp_user or not smtp_pass:
+            logger.error("Incomplete SMTP configuration: both SMTP_USER and SMTP_PASS must be set.")
+            raise HTTPException(
+                status_code=500,
+                detail="SMTP configuration is incomplete: both SMTP_USER and SMTP_PASS must be set.",
+            )
+
+        smtp_host = (os.getenv("SMTP_HOST") or "smtp.gmail.com").strip()
+        smtp_port = int((os.getenv("SMTP_PORT") or "587").strip())
+        smtp_from = (os.getenv("SMTP_FROM") or smtp_user).strip()
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = smtp_from
+        msg["To"] = recipient_email
+        msg.set_content(body)
+        try:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as client:
+                client.ehlo()
+                client.starttls()
+                client.ehlo()
+                client.login(smtp_user, smtp_pass)
+                client.send_message(msg)
+            return True
+        except Exception as exc:
+            logger.exception(
+                "SMTP password reset email failed (host=%s, port=%s, user=%s, to=%s)",
+                smtp_host,
+                smtp_port,
+                smtp_user,
+                recipient_email,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to send password reset email via SMTP: {exc}",
+            ) from exc
+
+    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_key:
+        sender = (os.getenv("RESEND_FROM_EMAIL") or "Recruitment Copilot <onboarding@resend.dev>").strip()
+        payload = json.dumps({
+            "from": sender,
+            "to": [recipient_email],
+            "subject": subject,
+            "text": body,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {resend_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                return 200 <= resp.status < 300
+        except Exception as exc:
+            logger.exception("Resend password reset email failed for to=%s", recipient_email)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to send password reset email via Resend: {exc}",
+            ) from exc
+
+    return False
+
+
+def create_password_reset_request(email: str) -> dict:
+    clean_email = (email or "").strip().lower()
+    if not clean_email or not EMAIL_REGEX.match(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+
+    from app.m4_store import ensure_milestone4_tables
+
+    ensure_milestone4_tables()
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, full_name, email, COALESCE(is_active, TRUE) AS is_active
+                FROM public.users
+                WHERE lower(email) = %s
+                LIMIT 1
+                """,
+                (clean_email,),
+            )
+            user = cur.fetchone()
+            if not user:
+                raise HTTPException(status_code=404, detail="Unregistered Gmail")
+            if not user["is_active"]:
+                raise HTTPException(status_code=403, detail="This account is currently inactive.")
+
+            raw_token = secrets.token_urlsafe(16)
+            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+
+            cur.execute(
+                """
+                UPDATE public.password_reset_tokens
+                SET used_at = now()
+                WHERE user_id = %s::uuid AND used_at IS NULL
+                """,
+                (user["id"],),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.password_reset_tokens (user_id, email, token_hash, expires_at)
+                VALUES (%s::uuid, %s, %s, %s)
+                """,
+                (user["id"], clean_email, token_hash, expires_at),
+            )
+        conn.commit()
+
+    delivered = _send_password_reset_email(user["email"], user.get("full_name") or "", raw_token)
+    if delivered:
+        return {
+            "status": "ok",
+            "message": "A 15-minute password reset code has been sent to your email address.",
+            "expires_in_minutes": 15,
+            "delivery": "email",
+        }
+
+    response = {
+        "status": "ok",
+        "message": "A 15-minute password reset code has been generated.",
+        "expires_in_minutes": 15,
+    }
+    if not _smtp_is_configured() and _is_dev_reset_mode():
+        response["dev_reset_token"] = raw_token
+        response["delivery"] = "dev-mode"
+    return response
+
+
+def reset_user_password(email: str, token: str, new_password: str) -> None:
+    clean_email = (email or "").strip().lower()
+    clean_token = (token or "").strip()
+    if not clean_email or not EMAIL_REGEX.match(clean_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if not clean_token:
+        raise HTTPException(status_code=400, detail="Reset code is required.")
+    if len(new_password or "") < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+
+    from app.m4_store import ensure_milestone4_tables
+
+    ensure_milestone4_tables()
+    token_hash = hashlib.sha256(clean_token.encode("utf-8")).hexdigest()
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT prt.id AS reset_id, prt.user_id, prt.expires_at, prt.used_at
+                FROM public.password_reset_tokens prt
+                JOIN public.users u ON u.id = prt.user_id
+                WHERE lower(prt.email) = %s
+                  AND prt.token_hash = %s
+                  AND COALESCE(u.is_active, TRUE) = TRUE
+                ORDER BY prt.created_at DESC
+                LIMIT 1
+                """,
+                (clean_email, token_hash),
+            )
+            row = cur.fetchone()
+            if not row or row["used_at"] is not None:
+                raise HTTPException(status_code=400, detail="Invalid or already used reset code.")
+            if row["expires_at"] < datetime.now(timezone.utc):
+                raise HTTPException(status_code=400, detail="Reset code has expired. Please request a new one.")
+
+            new_hash = hash_password(new_password)
+            cur.execute(
+                "UPDATE public.users SET password_hash = %s WHERE id = %s::uuid",
+                (new_hash, row["user_id"]),
+            )
+            cur.execute(
+                """
+                UPDATE public.password_reset_tokens
+                SET used_at = now()
+                WHERE user_id = %s::uuid AND used_at IS NULL
+                """,
+                (row["user_id"],),
             )
         conn.commit()
 
